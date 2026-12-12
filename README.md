@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MESH Games
 
-## Getting Started
+Sports games anyone can build by describing them to their own AI. Creators connect
+MESH to Claude (or any app that supports MCP), say what they want, and their AI builds
+the game with MESH's tools. Players open a link and play in the browser, no account.
 
-First, run the development server:
+The creator's AI does the thinking, so MESH pays no AI tokens. MESH stores games,
+serves them, checks facts against its sports data, and handles sharing and plays.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## How it fits together
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Piece | Where | What it does |
+| --- | --- | --- |
+| MCP server | `src/app/api/mcp`, `src/lib/mcp/` | Tools the creator's AI calls: build guide, examples, player lookup, create/update/publish |
+| Build guide | `src/lib/mcp/guide.ts` | The instructions every AI reads first. The main lever for game quality |
+| Game Kit | `src/lib/kit.ts` | `window.MESH`, inlined into every game: data, daily seed, save/load, finish, share |
+| Auth | `src/lib/auth.ts`, `/login`, `/consent` | MESH accounts and the OAuth flow AI apps use to connect (better-auth + MCP plugin) |
+| Play pages | `/g/[slug]`, `/preview/[id]` | The page around a game: header, share, plays |
+| Game frame | `src/lib/frame.ts` | Serves a game as a sandboxed document with its own opaque origin |
+| Sports data | `src/lib/sports/data.ts`, `/api/data/players` | Placeholder sample data. Replace with the real player database |
+| Database | `src/lib/db/` | Postgres via Drizzle: games, versions, plays, plus auth tables |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+A game is one HTML file stored in Postgres (every version kept). The play page shows it in
+an iframe whose response carries a CSP `sandbox`, so game code can't read MESH cookies or
+pages and can only call the MESH data API.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Run it locally
 
-## Learn More
+1. `npm install`
+2. Create a free Postgres database on [Neon](https://neon.tech) and copy its connection string.
+3. `cp .env.example .env.local` and fill in `DATABASE_URL` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`).
+4. `npm run db:push` to create the tables.
+5. `npm run dev` and open http://localhost:3000.
 
-To learn more about Next.js, take a look at the following resources:
+To try the MCP flow locally, point an MCP client at `http://localhost:3000/api/mcp`
+(for example `npx @modelcontextprotocol/inspector`). Claude's connectors need a public
+HTTPS URL, so test those on a Vercel deployment.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploy (Vercel)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Import the repo in Vercel.
+2. Add the Neon integration (or set `DATABASE_URL`), plus `BETTER_AUTH_SECRET`.
+3. Set `APP_URL` and `BETTER_AUTH_URL` to the production URL (e.g. `https://games.meshleagues.com`).
+4. Deploy, then run `npm run db:push` once against the production database.
+5. In Claude: Settings → Connectors → Add custom connector → `https://<your domain>/api/mcp`.
 
-## Deploy on Vercel
+## Scripts
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `npm run dev` / `build` / `start`
+- `npm run typecheck`, `npm run lint`
+- `npm run db:push` (sync schema), `db:generate` / `db:migrate` (migration files)
+- `npm run auth:generate` (regenerate `src/lib/db/auth-schema.ts` after changing auth plugins)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Next up
+
+- Real player database behind `src/lib/sports/data.ts` (same function signatures).
+- Share images (OG cards per game and per result).
+- Leaderboards and daily stats from the `plays` table.
+- Creator profiles and a game page in the feed with plays and remix.
+- Ads on play pages; creator payouts.
+- Moderation: report button, review queue, takedowns.
+- More example games in `src/lib/mcp/examples.ts` (trivia, pick'em, rarity, grid).

@@ -1,0 +1,10 @@
+import { loadPlayable } from "@/lib/games";
+import { gameFrameResponse } from "@/lib/frame";
+
+// Draft previews are unlisted: anyone with the id link can play the latest version.
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const found = await loadPlayable({ id });
+  if (!found) return new Response("Game not found", { status: 404 });
+  return gameFrameResponse(found.html, { cache: false });
+}
