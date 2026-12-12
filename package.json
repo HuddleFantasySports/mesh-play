@@ -1,5 +1,5 @@
 {
-  "name": "mesh-games",
+  "name": "mesh-play",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -11,7 +11,8 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "auth:generate": "npx auth@1.7.30 generate --config src/lib/auth.ts --output src/lib/db/auth-schema.ts --yes"
+    "auth:generate": "npx auth@1.7.30 generate --config src/lib/auth.ts --output src/lib/db/auth-schema.ts --yes",
+    "vercel-build": "drizzle-kit migrate && next build"
   },
   "dependencies": {
     "@better-auth/cimd": "^1.7.30",

@@ -1,4 +1,4 @@
-# MESH Games
+# MESH Play
 
 Sports games anyone can build by describing them to their own AI. Creators connect
 MESH to Claude (or any app that supports MCP), say what they want, and their AI builds
@@ -29,7 +29,7 @@ pages and can only call the MESH data API.
 1. `npm install`
 2. Create a free Postgres database on [Neon](https://neon.tech) and copy its connection string.
 3. `cp .env.example .env.local` and fill in `DATABASE_URL` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32`).
-4. `npm run db:push` to create the tables.
+4. `npm run db:migrate` to create the tables.
 5. `npm run dev` and open http://localhost:3000.
 
 To try the MCP flow locally, point an MCP client at `http://localhost:3000/api/mcp`
@@ -39,10 +39,13 @@ HTTPS URL, so test those on a Vercel deployment.
 ## Deploy (Vercel)
 
 1. Import the repo in Vercel.
-2. Add the Neon integration (or set `DATABASE_URL`), plus `BETTER_AUTH_SECRET`.
-3. Set `APP_URL` and `BETTER_AUTH_URL` to the production URL (e.g. `https://games.meshleagues.com`).
-4. Deploy, then run `npm run db:push` once against the production database.
-5. In Claude: Settings → Connectors → Add custom connector → `https://<your domain>/api/mcp`.
+2. Set environment variables: `DATABASE_URL` (Neon pooled connection string), `BETTER_AUTH_SECRET`,
+   and `APP_URL` + `BETTER_AUTH_URL` set to the production URL (e.g. `https://play.meshleagues.com`).
+3. Deploy. The `vercel-build` script runs `drizzle-kit migrate` first, so tables are created and
+   updated automatically on every deploy.
+4. In Claude: Settings → Connectors → Add custom connector → `https://<your domain>/api/mcp`.
+
+Schema changes: edit `src/lib/db/schema.ts`, run `npm run db:generate`, commit the new file in `drizzle/`.
 
 ## Scripts
 
