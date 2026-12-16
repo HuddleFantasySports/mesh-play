@@ -8,7 +8,7 @@ import type { GameDetail, StudioPayload } from "@/studio/types";
 /** MESH Studio's ui:// address. It changes with every build so AI apps never show a stale Studio. */
 export const STUDIO_URI = `ui://mesh/studio/${createHash("sha256").update(STUDIO_JS + STUDIO_CSS).digest("hex").slice(0, 12)}`;
 
-const FONTS = "https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;700;800&display=swap";
+const FONTS = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap";
 
 export const STUDIO_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

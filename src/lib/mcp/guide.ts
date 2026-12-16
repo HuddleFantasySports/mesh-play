@@ -115,9 +115,15 @@ report and sample rows; check some well-known answers against it; and credit the
 on the game's end screen.
 
 ## Look and feel
-Dark, bold, sporty. Big condensed headline type (e.g. "Bebas Neue" from Google Fonts),
-clean sans body text, one accent color, generous spacing, satisfying feedback on every
-answer (color, motion, haptic). Respect prefers-reduced-motion. No lorem ipsum.
+Match MESH's own look unless the creator asks for something else (the examples use it):
+- White play area, ink text (#0E0F12), secondary text #5A5F69, soft grey fields and panels (#F4F5F7).
+- Headlines and big numbers in "Archivo" from Google Fonts at font-stretch 125%, weight 800,
+  tight letter-spacing, in normal case (not all caps). Body in "Schibsted Grotesk".
+- Ink pill buttons (56 px tall, fully rounded). Feedback blocks in lime #CCF34A for right,
+  sun #FFD43B for close or wrong. One bold colour block is fine for a game's identity
+  (MESH greens #087F45, cobalt #3F5BFF, tangerine #FF6B2C, lilac #B8A4FF).
+- Generous spacing, satisfying feedback on every answer (colour, motion, haptic).
+  Respect prefers-reduced-motion. No lorem ipsum.
 
 ## Rules
 - Sports games only (trivia, pick'em, guessing, rarity, grids, drafts, timelines, maps…).

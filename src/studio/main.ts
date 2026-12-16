@@ -60,7 +60,7 @@ let fullscreenAvailable = false;
 let displayMode = "inline";
 function renderTop() {
   top.replaceChildren(...nodes(
-    h("div", { class: "wordmark" }, "MESH ", h("span", null, "STUDIO")),
+    h("div", { class: "wordmark" }, h("span", { class: "mark", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), h("b", null, "MESH"), h("span", { class: "pill" }, "Studio")),
     h("div", { class: "who", title: accountLabel }, accountLabel),
     fullscreenAvailable
       ? btn(displayMode === "fullscreen" ? "↙" : "↗", toggleFullscreen, "iconbtn", { "aria-label": displayMode === "fullscreen" ? "Exit full screen" : "Open full screen" })
@@ -158,11 +158,23 @@ function statusPill(g: { status: string; publishedVersion: number | null; versio
   if (g.status === "published") return pending ? h("span", { class: "pill pending" }, "Live · changes waiting") : h("span", { class: "pill live" }, "Live");
   return h("span", { class: "pill draft" }, "Draft");
 }
+// Each game gets a colour block, as game covers do on MESH. Picked from its id so it never changes.
+const COVERS: [string, string][] = [["#087F45", "#fff"], ["#FF6B2C", "#0E0F12"], ["#3F5BFF", "#fff"], ["#FFD43B", "#0E0F12"], ["#B8A4FF", "#0E0F12"], ["#0E0F12", "#CCF34A"], ["#E5392F", "#fff"], ["#16213E", "#fff"]];
+function coverColors(id: string): [string, string] {
+  let x = 0;
+  for (const c of id) x = (x * 31 + c.charCodeAt(0)) >>> 0;
+  return COVERS[x % COVERS.length];
+}
+function coverStyle(id: string) {
+  const [bg, fg] = coverColors(id);
+  return { style: `background-color:${bg};color:${fg}`, light: fg !== "#fff" && bg !== "#0E0F12" };
+}
 function gameHeader(g: GameDetail, sub?: Child) {
-  return h("div", { class: "stack", style: "gap:6px" },
-    h("div", { class: "row wrap" }, statusPill(g, g.changes.any), g.built ? h("span", { class: "faint" }, `Version ${g.version}`) : null, sub ?? null),
-    h("h1", null, g.title),
-    g.description ? h("p", { class: "muted" }, g.description) : null,
+  const c = coverStyle(g.id);
+  return h("div", { class: `cover${c.light ? " lightbg" : ""}`, style: c.style },
+    h("div", { class: "row wrap" }, statusPill(g, g.changes.any), g.built ? h("span", { class: "pill" }, `Version ${g.version}`) : null, sub ?? null),
+    h("h1", { style: "margin-top:34px" }, g.title),
+    g.description ? h("p", null, g.description) : null,
   );
 }
 function stepsList(steps: { label: string; state: "todo" | "doing" | "done" | "fail"; meta?: string }[]) {
@@ -273,9 +285,11 @@ function renderHome(games: GameListItem[]) {
       ? h("div", { class: "card stack" }, h("h3", null, "Nothing here yet"), h("p", { class: "muted" }, "Describe a game idea in the chat and MESH Studio will plan it, build it, and let you test it before anyone else sees it."))
       : h("div", { class: "stack" }, games.map((g) =>
           h("button", { type: "button", class: "card button", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
-            h("div", { class: "row" }, h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)),
-            h("div", { class: "row faint", style: "margin-top:6px" },
-              h("span", null, `${n(g.plays)} plays`), g.cadence ? h("span", null, g.cadence === "daily" ? "Daily" : "Unlimited") : null, h("span", { class: "grow" }), h("span", null, `Edited ${ago(g.updatedAt)}`)),
+            h("span", { class: "thumb", style: coverStyle(g.id).style, "aria-hidden": "true" }),
+            h("div", { class: "grow stack", style: "gap:4px" },
+              h("div", { class: "row" }, h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)),
+              h("div", { class: "row faint" },
+                h("span", null, `${n(g.plays)} plays`), g.cadence ? h("span", null, g.cadence === "daily" ? "Daily" : "Unlimited") : null, h("span", { class: "grow" }), h("span", null, `Edited ${ago(g.updatedAt)}`))),
           ))),
   );
 }
@@ -336,7 +350,7 @@ function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: 
   else if (tab === "plays") content = opts.stats ? statsView(opts.stats) : h("div", { class: "shimmer", style: "height:200px" });
   else content = opts.versions ? versionsView(g, opts.versions) : h("div", { class: "shimmer", style: "height:200px" });
   if (tab !== "play") stopPreview?.();
-  show(gameHeader(g, opts.saved ? h("span", { class: "faint" }, "· saved just now") : null), tabs, content, publishBar(g));
+  show(gameHeader(g, opts.saved ? h("span", { class: "pill" }, "Saved just now") : null), tabs, content, publishBar(g));
 }
 function switchTab(g: GameDetail, tab: Tab) {
   renderGame(g, { tab });
