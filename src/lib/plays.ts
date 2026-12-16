@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { db, schema } from "./db";
-import { gameStats, playerHistory } from "./stats";
+import { gameStats, overallRecord, playerHistory } from "./stats";
+import { beatPercent } from "./rank";
 import { GameError } from "./errors";
 import { utcToday } from "./data";
 
@@ -61,7 +62,7 @@ export async function historyFor(gameId: string, playerId: string, stage: "live"
   return playerHistory(rows, today);
 }
 
-/** Every game a player has played, with their record in each (the player's "My games"). */
+/** Every game a player has played, with their record in each, plus their record across MESH (the player's "Your games"). */
 export async function playerGames(playerId: string, today = utcToday()) {
   const rows = await db
     .select({ ...playCols, gameId: schema.plays.gameId })
@@ -70,19 +71,45 @@ export async function playerGames(playerId: string, today = utcToday()) {
     .orderBy(desc(schema.plays.createdAt))
     .limit(2000);
   const ids = [...new Set(rows.map((r) => r.gameId))];
-  if (!ids.length) return [];
+  if (!ids.length) return { games: [], overall: overallRecord([], today) };
   const games = await db
     .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, status: schema.games.status })
     .from(schema.games)
     .where(inArray(schema.games.id, ids));
-  return ids
+  const live = new Set(games.filter((g) => g.status === "published").map((g) => g.id));
+  const list = ids
     .map((id) => {
       const g = games.find((x) => x.id === id);
-      if (!g || g.status !== "published") return null;
+      if (!g || !live.has(id)) return null;
       const h = playerHistory(rows.filter((r) => r.gameId === id), today);
-      return { id: g.id, slug: g.slug, title: g.title, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null, recent: h.plays.slice(0, 7) };
+      const t = h.plays.find((p) => p.day === today);
+      return {
+        id: g.id, slug: g.slug, title: g.title, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null,
+        today: t ? { score: t.score, maxScore: t.maxScore, summary: t.summary } : null,
+        days: [...new Set(h.plays.map((p) => p.day))].slice(0, 30),
+        recent: h.plays.slice(0, 7),
+      };
     })
     .filter((x) => x !== null);
+  return { games: list, overall: overallRecord(rows.filter((r) => live.has(r.gameId)), today) };
+}
+
+/**
+ * Where a score stands among today's other players of a live game: each player counts once, with their best score today.
+ * Higher scores rank higher, as everywhere on MESH.
+ */
+export async function standing(gameId: string, day: string, score: number, playerId?: string) {
+  const since = new Date(Date.now() - 3 * 864e5); // a local day is never more than ~2 days from now in any time zone
+  const { rows } = await db.execute<{ others: number; below: number }>(sql`
+    select count(*)::int as others, count(*) filter (where best < ${score})::int as below
+    from (
+      select player_id, max(score) as best from plays
+      where game_id = ${gameId} and stage = 'live' and day = ${day} and created_at >= ${since.toISOString()}
+        and player_id is not null and score is not null ${playerId ? sql`and player_id <> ${playerId}` : sql``}
+      group by player_id
+    ) t`);
+  const others = Number(rows[0]?.others ?? 0);
+  return { others, beat: beatPercent(others, Number(rows[0]?.below ?? 0)) };
 }
 
 /** A game's numbers for its creator (live plays only; test plays are counted apart). */

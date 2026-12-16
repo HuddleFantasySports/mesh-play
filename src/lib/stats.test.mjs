@@ -31,3 +31,17 @@ test("game stats: players, returning players, 14 days and score spread", () => {
   assert.deepEqual(s.scoreSpread, [1, 0, 0, 1, 1]);
   assert.equal(s.averageScore, 56);
 });
+
+test("overall record: any game keeps the MESH streak; last 7 days; this week", async () => {
+  const { overallRecord } = await import("./stats.ts");
+  const at = (gameId, day) => ({ ...play(day, 1), gameId });
+  const r = overallRecord([at("a", "2026-12-16"), at("b", "2026-12-15"), at("a", "2026-12-14"), at("c", "2026-12-01")], "2026-12-16");
+  assert.deepEqual(r.streak, { current: 3, best: 3 });
+  assert.equal(r.playedToday, true);
+  assert.deepEqual(r.week.map((d) => d.played), [false, false, false, false, true, true, true]);
+  assert.equal(r.week[6].day, "2026-12-16");
+  assert.equal(r.playsThisWeek, 3);
+  assert.equal(r.gamesThisWeek, 2);
+  assert.equal(r.gamesPlayed, 3);
+  assert.equal(r.daysPlayed, 4);
+});

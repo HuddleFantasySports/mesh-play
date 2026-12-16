@@ -225,3 +225,12 @@ export async function feed(limit = 30) {
     .orderBy(desc(schema.games.plays), desc(schema.games.publishedAt))
     .limit(limit);
 }
+
+/** The public facts about a live game, for share cards and link previews (no code, no data). */
+export async function liveGameInfo(slug: string) {
+  const [g] = await db
+    .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, description: schema.games.description, plays: schema.games.plays, plan: schema.games.plan })
+    .from(schema.games)
+    .where(and(eq(schema.games.slug, slug), eq(schema.games.status, "published")));
+  return g ? { id: g.id, slug: g.slug, title: g.title, description: g.description, plays: g.plays, cadence: g.plan?.cadence ?? null } : null;
+}

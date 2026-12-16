@@ -69,3 +69,25 @@ export function gameStats(plays: PlayRow[], today: string) {
     scoreSpread: buckets,
   };
 }
+
+/** A player's record across every MESH game: a site-wide streak (any game counts), the last 7 days, and this week. */
+export function overallRecord(plays: (PlayRow & { gameId: string })[], today: string) {
+  const days = plays.map(dayOf);
+  const week: { day: string; played: boolean }[] = [];
+  let d = today;
+  for (let i = 0; i < 7; i++) {
+    week.unshift({ day: d, played: days.includes(d) });
+    d = prevDay(d);
+  }
+  const weekStart = week[0].day;
+  const thisWeek = plays.filter((p) => dayOf(p) >= weekStart && dayOf(p) <= today);
+  return {
+    streak: streaks(days, today),
+    playedToday: days.includes(today),
+    week,
+    playsThisWeek: thisWeek.length,
+    gamesThisWeek: new Set(thisWeek.map((p) => p.gameId)).size,
+    gamesPlayed: new Set(plays.map((p) => p.gameId)).size,
+    daysPlayed: new Set(days).size,
+  };
+}

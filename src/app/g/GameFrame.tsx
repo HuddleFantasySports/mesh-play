@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { localDay, playerId, type History } from "@/lib/player";
+import { standingText, usePlay, type Round } from "./PlaySession";
+import { cardUrl, challengeUrl, shareRound } from "./share";
 
 type Msg = { mesh: 1; type: string; id?: string; payload: Record<string, unknown> };
 
@@ -14,6 +16,11 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
   const [history, setHistory] = useState<History | null>(null);
   const [sheet, setSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const play = usePlay();
+  const reportRound = play?.reportRound;
+  const reportHistory = play?.reportHistory;
+  // The last finished round, so a share from inside the game links to "beat my score".
+  const lastRound = useRef<Round | null>(null);
 
   const loadHistory = useCallback(async (): Promise<History | null> => {
     const player = playerId();
@@ -24,11 +31,12 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
       if (!res.ok) return null;
       const h = (await res.json()) as History;
       setHistory(h);
+      if (props.stage === "live") reportHistory?.(h);
       return h;
     } catch {
       return null;
     }
-  }, [props.gameId, props.stage, props.previewKey]);
+  }, [props.gameId, props.stage, props.previewKey, reportHistory]);
 
   useEffect(() => {
     const storeKey = (k: string) => `mesh:${props.gameId}:${k}`;
@@ -36,11 +44,11 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
       if (id) frame.current?.contentWindow?.postMessage({ mesh: 1, replyTo: id, payload }, "*");
     };
     const share = async (text: string) => {
-      const full = `${text}\n${props.shareUrl}`.trim();
-      try {
-        if (navigator.share) { await navigator.share({ text: full }); return; }
-      } catch { /* closed or not allowed: fall back to copy */ }
-      try { await navigator.clipboard.writeText(full); setToast("Copied. Paste it anywhere."); } catch { setToast(full); }
+      const r = props.stage === "live" ? lastRound.current : null;
+      const url = r ? challengeUrl(props.shareUrl, r) : props.shareUrl;
+      const out = await shareRound({ text, url });
+      if (out === "copied") setToast("Copied. Paste it anywhere.");
+      else if (out === "failed") setToast(`${text}\n${url}`.trim());
     };
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
@@ -68,7 +76,15 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
           try { navigator.vibrate?.(p.pattern as number | number[]); } catch { /* unsupported */ }
           return;
         case "finish": {
-          setResult({ summary: String(p.summary ?? "") });
+          const round: Round = {
+            score: Math.round(Number(p.score) || 0),
+            maxScore: Math.round(Number(p.maxScore) || 0),
+            summary: String(p.summary ?? "").slice(0, 280),
+            day: typeof p.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.day) ? p.day : localDay(),
+          };
+          lastRound.current = round;
+          setResult({ summary: round.summary });
+          if (props.stage === "live") reportRound?.(round);
           const started = readyAt.current;
           saving.current = fetch(`/api/games/${props.gameId}/play`, {
             method: "POST",
@@ -78,10 +94,10 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
               stage: props.stage,
               key: props.previewKey,
               gameVersion: props.version,
-              day: typeof p.day === "string" ? p.day : localDay(),
-              score: Math.round(Number(p.score) || 0),
-              maxScore: Math.round(Number(p.maxScore) || 0),
-              summary: String(p.summary ?? "").slice(0, 280),
+              day: round.day,
+              score: round.score,
+              maxScore: round.maxScore,
+              summary: round.summary,
               durationMs: started ? Math.min(Date.now() - started, 86_400_000) : undefined,
               detail: p.detail,
             }),
@@ -94,7 +110,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [props.gameId, props.shareUrl, props.stage, props.version, props.previewKey, loadHistory]);
+  }, [props.gameId, props.shareUrl, props.stage, props.version, props.previewKey, loadHistory, reportRound]);
 
   useEffect(() => {
     if (!toast) return;
@@ -113,19 +129,26 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />
       {result && (
-        <div className="flex items-center gap-3 border-t border-line bg-white px-4 py-3">
-          <button type="button" onClick={() => setSheet(true)} className="flex min-w-0 flex-1 items-center gap-4 text-left">
-            {history ? (
-              <>
-                <Stat label="Streak" value={history.streak.current} />
-                <Stat label="Played" value={history.played} />
-                <Stat label="Best" value={history.best ?? "–"} />
-                <span className="btn btn-soft btn-sm ml-auto shrink-0">Your history</span>
-              </>
+        <div className="flex flex-col gap-2 border-t border-line bg-white px-4 py-3">
+          {play && standingText(play.standing) && <p className="text-[13px] font-extrabold text-green">{standingText(play.standing)}</p>}
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setSheet(true)} className="flex min-w-0 flex-1 items-center gap-4 text-left" aria-label="Your history in this game">
+              {history ? (
+                <>
+                  <Stat label="Streak" value={history.streak.current} />
+                  <Stat label="Played" value={history.played} />
+                  <Stat label="Best" value={history.best ?? "–"} />
+                </>
+              ) : (
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink2">{result.summary || "Nice round."}</p>
+              )}
+            </button>
+            {play && play.round ? (
+              <ShareButton onToast={setToast} />
             ) : (
-              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink2">{result.summary || "Nice round."}</p>
+              history && <button type="button" onClick={() => setSheet(true)} className="btn btn-soft btn-sm shrink-0">Your history</button>
             )}
-          </button>
+          </div>
         </div>
       )}
       {sheet && history && <HistorySheet history={history} title={props.title} onClose={() => setSheet(false)} />}
@@ -135,6 +158,28 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
         </div>
       )}
     </div>
+  );
+}
+
+/** Shares today's result: the card image where the phone can, plus the "beat my score" link. */
+export function ShareButton({ onToast, className = "btn btn-lime btn-sm shrink-0", label = "Share" }: { onToast: (t: string) => void; className?: string; label?: string }) {
+  const play = usePlay();
+  const [busy, setBusy] = useState(false);
+  if (!play?.round) return null;
+  const r = play.round;
+  const onClick = async () => {
+    setBusy(true);
+    const url = challengeUrl(play.shareUrl, r);
+    const text = r.summary ? `${play.title}\n${r.summary}` : `${play.title}: ${r.score}${r.maxScore ? `/${r.maxScore}` : ""}`;
+    const out = await shareRound({ text, url, card: cardUrl(play.slug, r), fileName: `${play.slug}.png` });
+    setBusy(false);
+    if (out === "copied") onToast("Copied your result and link.");
+    else if (out === "failed") onToast("Couldn't share from this browser.");
+  };
+  return (
+    <button type="button" onClick={onClick} disabled={busy} className={className}>
+      {busy ? "One sec…" : label}
+    </button>
   );
 }
 

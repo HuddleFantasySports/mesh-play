@@ -107,5 +107,8 @@ export const plays = pgTable(
   (t) => [
     index("plays_game_idx").on(t.gameId, t.createdAt),
     index("plays_player_idx").on(t.playerId, t.createdAt),
+    // Today's standings in a game, and the home page's weekly ranking.
+    index("plays_game_day_idx").on(t.gameId, t.day),
+    index("plays_created_idx").on(t.createdAt),
   ],
 );

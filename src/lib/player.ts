@@ -29,3 +29,30 @@ export type History = {
   playedToday: boolean;
   plays: { day: string; score: number | null; maxScore: number | null; summary: string | null; at: string }[];
 };
+
+export type Overall = {
+  streak: { current: number; best: number };
+  playedToday: boolean;
+  week: { day: string; played: boolean }[];
+  playsThisWeek: number;
+  gamesThisWeek: number;
+  gamesPlayed: number;
+  daysPlayed: number;
+};
+
+export type PlayerGame = {
+  id: string;
+  slug: string;
+  title: string;
+  played: number;
+  best: number | null;
+  average: number | null;
+  streak: { current: number; best: number };
+  lastPlayed: string | null;
+  today: { score: number | null; maxScore: number | null; summary: string | null } | null;
+  /** Days with a play, newest first (up to 30). */
+  days: string[];
+  recent: { day: string; score: number | null; maxScore: number | null; summary: string | null; at: string }[];
+};
+
+export type PlayerRecord = { games: PlayerGame[]; overall: Overall };

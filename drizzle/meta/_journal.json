@@ -22,6 +22,13 @@
       "when": 1797453461670,
       "tag": "0002_preview_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797454510068,
+      "tag": "0003_play_indexes",
+      "breakpoints": true
     }
   ]
 }
