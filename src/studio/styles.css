@@ -169,3 +169,14 @@ input[type="text"], select { font: 600 16px var(--body); color: var(--ink); back
 .seg button { flex: 1; border: 0; background: var(--surf); border-radius: 16px; height: 48px; font-weight: 800; font-size: 14px; color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Starting a game: the idea box, tappable choices, and what was sent to the chat. */
+textarea { font: 600 16px/1.45 var(--body); color: var(--ink); background: var(--surf); border: 0; border-radius: 14px; padding: 12px 14px; width: 100%; resize: vertical; box-sizing: border-box; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 0; background: var(--surf); color: var(--ink); border-radius: 18px; min-height: 40px; padding: 8px 14px; font: 700 14px/1.3 var(--body); text-align: left; cursor: pointer; }
+.stack > .chips .chip, .body > .stack .chip { background: #fff; }
+.card .chips .chip { background: var(--surf); }
+.chip[aria-checked="true"] { background: var(--ink) !important; color: #fff; }
+.chip:hover { box-shadow: inset 0 0 0 1.5px var(--line, #dde0e5); }
+input[type="text"][hidden] { display: none; }
+.sent { border: 2px solid var(--lime); }

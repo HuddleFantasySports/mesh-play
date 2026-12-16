@@ -81,7 +81,12 @@ export type DataRows = Omit<DataSetSummary, "rows" | "updatedAt"> & {
 
 export type SavedData = { name: string; version: number; live: number | null; added: number; release: "all" | "daily"; report: DataReport };
 
+/** A question MESH Studio asks the creator for the AI, with choices to tap. */
+export type Question = { id: string; question: string; options: string[]; other: boolean };
+
 export type StudioPayload =
+  | { view: "start"; account: Account; idea: string | null; games: GameListItem[] }
+  | { view: "questions"; account: Account; intro: string | null; questions: Question[] }
   | { view: "home"; account: Account; games: GameListItem[] }
   | { view: "plan"; account: Account; game: GameDetail }
   | { view: "game"; account: Account; game: GameDetail; checks?: Check[]; saved?: { version: number } }

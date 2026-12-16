@@ -29,7 +29,6 @@ async function studioRun(fn: () => Promise<{ content: { type: "text"; text: stri
   try { return await fn(); } catch (e) { if (!(e instanceof GameError)) console.error(e); return fail(e); }
 }
 
-const OPENER = "What kind of game are you looking to build?";
 const SHORT = "MESH Studio is showing this to the creator, so reply in one short line and don't repeat what it shows.";
 const ui = { ui: { resourceUri: STUDIO_URI } };
 const appOnly = { ui: { resourceUri: STUDIO_URI, visibility: ["app" as const] } };
@@ -98,7 +97,7 @@ export function mcpHandlerFor(userId: string) {
         "lookup_players",
         {
           title: "Look up MESH sports data",
-          description: "Check facts while designing: search players by name, check whether a player fits a team and position, or list a team's players at a position. Games read the same data at play time through MESH.players.",
+          description: "MESH's built-in player data. For now a small test sample (about 30 NFL and NBA players), so most players won't be found: put the facts a game needs in its own data sets instead.",
           inputSchema: z.object({
             search: z.string().optional().describe("Name or part of a name"),
             check: z.string().optional().describe("Exact player name to check against team/position"),
@@ -268,6 +267,62 @@ export function mcpHandlerFor(userId: string) {
 
       registerAppTool(
         server,
+        "start_game",
+        {
+          title: "MESH Studio · New game",
+          description:
+            "Call this FIRST, before anything else, whenever the user wants to make a game with MESH or just invokes MESH. " +
+            "Opens MESH Studio on \"What kind of game are you looking to build?\" and the creator answers there. " +
+            "Pass idea only if they already described their game in the same message. Don't ask the question in the chat.",
+          inputSchema: z.object({ idea: z.string().max(500).optional().describe("Their game idea, if they already said it") }),
+          annotations: { readOnlyHint: true },
+          _meta: ui,
+        },
+        async ({ idea }) =>
+          studioRun(async () => {
+            const games = (await listGames(userId)).slice(0, 3);
+            return studioResult(
+              userId,
+              idea
+                ? "MESH Studio is open with their idea. Read get_build_guide, then ask anything you still need with ask_creator (or plan it with plan_game). Don't reply in the chat beyond one short line."
+                : "MESH Studio is asking the creator what kind of game they want. Their answer arrives as their next message. Don't ask it in the chat: reply with at most one short line, or nothing.",
+              { view: "start", idea: idea ?? null, games },
+            );
+          }),
+      );
+
+      registerAppTool(
+        server,
+        "ask_creator",
+        {
+          title: "MESH Studio · Questions",
+          description:
+            "Ask the creator the questions you need (at most 3) as tappable choices in MESH Studio, instead of in the chat. " +
+            "Give each 2 to 4 short options. Their answers arrive as their next message. Use this for every question while making or changing a game.",
+          inputSchema: z.object({
+            intro: z.string().max(160).optional().describe("One short line above the questions, e.g. \"A few quick choices for your NFL clue game\""),
+            questions: z.array(z.object({
+              id: z.string().regex(/^[a-z][a-z0-9_]{0,30}$/),
+              question: z.string().min(3).max(140),
+              options: z.array(z.string().min(1).max(60)).min(2).max(4),
+              other: z.boolean().default(true).describe("Also offer \"Something else\" with a text box"),
+            })).min(1).max(3),
+          }),
+          annotations: { readOnlyHint: true },
+          _meta: ui,
+        },
+        async ({ intro, questions }) =>
+          studioRun(async () =>
+            studioResult(userId, "MESH Studio is showing these questions. The creator's answers arrive as their next message. Don't repeat the questions in the chat.", {
+              view: "questions",
+              intro: intro ?? null,
+              questions: questions.map((q) => ({ ...q, other: q.other ?? true })),
+            }),
+          ),
+      );
+
+      registerAppTool(
+        server,
         "open_studio",
         {
           title: "MESH Studio",
@@ -400,8 +455,9 @@ export function mcpHandlerFor(userId: string) {
     {
       serverInfo: { name: "MESH", version: "0.2.0" },
       instructions:
-        "MESH turns sports game ideas into shareable daily games, built in MESH Studio. When the user wants to make or change a game, call get_build_guide first and follow it. " +
-        `If they want to make a game but haven't said what kind (for example "I want to build a game with MESH"), reply with just: "${OPENER}" ` +
+        "MESH turns sports game ideas into shareable daily games, built in MESH Studio. " +
+        "As soon as the user wants to make a game with MESH, or invokes MESH, call start_game before anything else, even before reading the guide: MESH Studio opens and asks what kind of game they want. " +
+        "Then call get_build_guide and follow it. Ask every question through ask_creator so it appears in MESH Studio, never in the chat. " +
         "MESH Studio shows plans, builds, test plays, data reports, publishing and stats to the creator, so keep your own replies to one or two short lines and let MESH Studio carry the detail. " +
         "Never publish without the user's go-ahead.",
     },

@@ -1,7 +1,7 @@
 // MESH Studio: the MESH app inside the creator's AI chat. Every MESH tool opens it; it shows
 // the plan, builds as they happen, playable previews, data reports, publishing and stats.
 import { App } from "@modelcontextprotocol/ext-apps";
-import type { DataRows, GameDetail, GameListItem, SavedData, Stats, StudioPayload, Version } from "./types";
+import type { DataRows, GameDetail, GameListItem, Question, SavedData, Stats, StudioPayload, Version } from "./types";
 import type { Check } from "../lib/checks";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
 import { coverColors } from "../lib/cover";
@@ -274,7 +274,7 @@ function preview(g: GameDetail) {
 // ---------- views ----------
 function renderHome(games: GameListItem[]) {
   show(
-    h("div", { class: "row" }, h("h1", { class: "grow" }, "Your games"), btn("New game", () => ask("I want to build a game with MESH."), "btn primary")),
+    h("div", { class: "row" }, h("h1", { class: "grow" }, "Your games"), btn("New game", () => renderStart(null, []), "btn primary")),
     games.length === 0
       ? h("div", { class: "card stack" }, h("h3", null, "Nothing here yet"), h("p", { class: "muted" }, "Describe a game idea in the chat and MESH Studio will plan it, build it, and let you test it before anyone else sees it."))
       : h("div", { class: "stack" }, games.map((g) =>
@@ -285,6 +285,85 @@ function renderHome(games: GameListItem[]) {
               h("div", { class: "row faint" },
                 h("span", null, `${n(g.plays)} plays`), g.cadence ? h("span", null, g.cadence === "daily" ? "Daily" : "Unlimited") : null, h("span", { class: "grow" }), h("span", null, `Edited ${ago(g.updatedAt)}`))),
           ))),
+  );
+}
+
+// ---------- starting a game: the first question and the AI's follow-ups, asked here instead of in the chat ----------
+const IDEAS = [
+  "One NFL history question a day, three guesses",
+  "Guess the NBA player from five clues, fewer clues score more",
+  "Higher or lower on career home runs, one miss and you're out",
+  "Name as many Packers receivers as you can, rarer names score more",
+];
+
+function sentNote(text: string) {
+  return h("div", { class: "card stack sent" }, h("p", { class: "eyebrow" }, "Sent to the chat"), h("p", { style: "font-weight:600" }, text), h("p", { class: "faint" }, "MESH is working out the details. The next step opens below."));
+}
+
+function renderStart(idea: string | null, games: GameListItem[]) {
+  stopPreview?.();
+  if (idea) return show(h("h1", null, "Your game"), sentNote(idea));
+  const box = h("textarea", { rows: 3, maxlength: 500, placeholder: "Describe it in your own words", "aria-label": "Your game idea" }) as HTMLTextAreaElement;
+  const go = btn("Start", () => void send(), "btn primary", { disabled: true });
+  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); });
+  async function send() {
+    const text = box.value.trim();
+    if (!text) return;
+    show(h("h1", null, "Your game"), sentNote(text));
+    await ask(`Here's the game I want to build: ${text}`);
+  }
+  show(
+    h("h1", null, "What kind of game are you looking to build?"),
+    h("p", { class: "muted" }, "Say it like you'd text a friend. MESH Studio works out the rest with you, then builds it for you to try."),
+    h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)),
+    h("div", { class: "stack" },
+      h("p", { class: "eyebrow" }, "Or start from an idea"),
+      h("div", { class: "chips" }, IDEAS.map((t) => h("button", { type: "button", class: "chip", on: { click: () => { box.value = t; box.dispatchEvent(new Event("input")); box.focus(); } } }, t)))),
+    games.length ? h("div", { class: "stack" },
+      h("p", { class: "eyebrow" }, "Or keep working on one of yours"),
+      games.map((g) => h("button", { type: "button", class: "card button row", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
+        h("span", { class: "thumb", style: coverStyle(g.id).style, "aria-hidden": "true" }),
+        h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)))) : null,
+  );
+  box.focus();
+}
+
+function renderQuestions(intro: string | null, questions: Question[]) {
+  stopPreview?.();
+  const answers = new Map<string, string>();
+  const others = new Map<string, HTMLInputElement>();
+  const go = btn("Continue", () => void send(), "btn primary", { disabled: true });
+  const ready = () => questions.every((q) => (answers.get(q.id) ?? "").trim());
+  const refresh = () => go.toggleAttribute("disabled", !ready());
+  const cards = questions.map((q) => {
+    const choices = h("div", { class: "chips", role: "radiogroup", "aria-label": q.question });
+    const other = h("input", { type: "text", maxlength: 200, placeholder: "Your answer", "aria-label": `${q.question} (your own answer)`, hidden: true }) as HTMLInputElement;
+    others.set(q.id, other);
+    const pick = (value: string, isOther = false) => {
+      choices.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.value === (isOther ? "__other" : value))));
+      other.hidden = !isOther;
+      answers.set(q.id, isOther ? other.value : value);
+      if (isOther) other.focus();
+      refresh();
+    };
+    q.options.forEach((o) => choices.append(h("button", { type: "button", class: "chip", role: "radio", "aria-checked": "false", "data-value": o, on: { click: () => pick(o) } }, o)));
+    if (q.other) choices.append(h("button", { type: "button", class: "chip", role: "radio", "aria-checked": "false", "data-value": "__other", on: { click: () => pick("", true) } }, "Something else"));
+    other.addEventListener("input", () => { answers.set(q.id, other.value); refresh(); });
+    other.addEventListener("keydown", (e) => { if (e.key === "Enter" && ready()) void send(); });
+    return h("div", { class: "card stack" }, h("h3", null, q.question), choices, other);
+  });
+  async function send() {
+    if (!ready()) return;
+    const lines = questions.map((q) => `- ${q.question} ${answers.get(q.id)!.trim()}`);
+    show(h("h1", null, "Thanks"), h("div", { class: "card stack sent" }, h("p", { class: "eyebrow" }, "Sent to the chat"), questions.map((q) => h("p", null, h("span", { class: "faint" }, q.question + " "), h("b", null, answers.get(q.id)!.trim()))), h("p", { class: "faint" }, "MESH is putting your plan together. It opens below.")));
+    await ask(`My answers:\n${lines.join("\n")}`);
+  }
+  show(
+    h("p", { class: "eyebrow" }, "A few quick choices"),
+    intro ? h("h1", null, intro) : h("h1", null, "Help MESH get it right"),
+    h("div", { class: "stack" }, cards),
+    h("div", { class: "actions" }, go),
   );
 }
 
@@ -604,6 +683,8 @@ function renderPublished(g: GameDetail) {
 function render(p: StudioPayload) {
   if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
   switch (p.view) {
+    case "start": return renderStart(p.idea, p.games);
+    case "questions": return renderQuestions(p.intro, p.questions);
     case "home": stopPreview?.(); return renderHome(p.games);
     case "plan": stopPreview?.(); return renderPlan(p.game);
     case "game": return renderGame(p.game, { checks: p.checks, saved: !!p.saved });
