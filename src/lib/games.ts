@@ -82,6 +82,26 @@ export async function updateGame(ownerId: string, input: { gameId: string; html?
   return { id: g.id, slug: g.slug, version, status: g.status, ...gameUrls(g) };
 }
 
+/** The MESH account a connection is signed in to, with a count of its games. */
+export async function getAccount(userId: string) {
+  const [u] = await db.select({ name: schema.user.name, email: schema.user.email }).from(schema.user).where(eq(schema.user.id, userId));
+  if (!u) throw new GameError("This connection isn't linked to a MESH account any more. Disconnect MESH in your AI app and connect again.");
+  const [counts] = await db
+    .select({
+      drafts: sql<number>`count(*) filter (where ${schema.games.status} = 'draft')::int`,
+      published: sql<number>`count(*) filter (where ${schema.games.status} = 'published')::int`,
+    })
+    .from(schema.games)
+    .where(eq(schema.games.ownerId, userId));
+  return { name: u.name, email: u.email, drafts: counts?.drafts ?? 0, published: counts?.published ?? 0 };
+}
+
+/** What publishing would do, without publishing. */
+export async function publishTarget(ownerId: string, gameId: string) {
+  const g = await ownedGame(ownerId, gameId);
+  return { title: g.title, status: g.status, currentVersion: g.currentVersion, publishedVersion: g.publishedVersion, ...gameUrls(g) };
+}
+
 export async function publishGame(ownerId: string, gameId: string) {
   const g = await ownedGame(ownerId, gameId);
   await db

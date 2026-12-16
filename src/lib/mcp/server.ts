@@ -3,8 +3,9 @@ import { z } from "zod";
 import { APP_URL } from "@/lib/env";
 import { BUILD_GUIDE } from "./guide";
 import { EXAMPLES } from "./examples";
-import { createGame, getGameSource, GameError, listGames, publishGame, updateGame } from "@/lib/games";
+import { createGame, getAccount, getGameSource, GameError, listGames, publishGame, publishTarget, updateGame } from "@/lib/games";
 import { searchPlayers, checkPlayer, roster } from "@/lib/sports/data";
+import { accountLabel, AFTER_PUBLISH, publishConfirmation } from "./publish";
 
 const KIT_URL = `${APP_URL}/kit/v1.js`;
 const guide = BUILD_GUIDE.replaceAll("__KIT_URL__", KIT_URL);
@@ -18,10 +19,37 @@ async function run<T>(fn: () => Promise<T>) {
   try { return text(await fn()); } catch (e) { if (!(e instanceof GameError)) console.error(e); return fail(e); }
 }
 
+const OPENER = "What kind of game are you looking to build?";
+
 /** Builds the MCP handler for one signed-in creator. The connected AI does the thinking; these tools do the storing. */
 export function mcpHandlerFor(userId: string) {
+  // Every save names the account, so a creator signed in to the wrong one notices before they publish.
+  const savedTo = async () => accountLabel(await getAccount(userId));
+
   return createMcpHandler(
     (server) => {
+      server.registerPrompt(
+        "new_game",
+        {
+          title: "Start a MESH game",
+          description: "Start building a new sports game with MESH.",
+        },
+        () => ({
+          messages: [{ role: "user" as const, content: { type: "text" as const, text: "I want to build a game with MESH." } }],
+        }),
+      );
+
+      server.registerTool(
+        "get_account",
+        {
+          title: "Which MESH account is connected",
+          description: "The MESH account this connection is signed in to (name, email, how many games). Games are saved and published under this account. Use it when the creator asks which account they're on, or before publishing if you haven't shown them yet.",
+          inputSchema: z.object({}),
+          annotations: { readOnlyHint: true },
+        },
+        async () => run(() => getAccount(userId)),
+      );
+
       server.registerTool(
         "get_build_guide",
         {
@@ -76,7 +104,12 @@ export function mcpHandlerFor(userId: string) {
             html: z.string().min(50),
           }),
         },
-        async (input) => run(async () => ({ ...(await createGame(userId, input)), next: "Send the creator the preview link. Use update_game for changes and publish_game only when they say it's ready." })),
+        async (input) =>
+          run(async () => ({
+            ...(await createGame(userId, input)),
+            savedTo: await savedTo(),
+            next: "Send the creator the preview link and say which MESH account it's saved to (savedTo). Use update_game for changes and publish_game only when they say it's ready.",
+          })),
       );
 
       server.registerTool(
@@ -92,7 +125,15 @@ export function mcpHandlerFor(userId: string) {
             note: z.string().max(120).optional().describe("What changed, for version history"),
           }),
         },
-        async (input) => run(() => updateGame(userId, input)),
+        async (input) =>
+          run(async () => {
+            const saved = await updateGame(userId, input);
+            const next =
+              saved.status === "published"
+                ? "Saved as a new draft version. Players still see the live version until the creator says to publish again (publish_game)."
+                : "Send the creator the preview link to try the new version.";
+            return { ...saved, savedTo: await savedTo(), next };
+          }),
       );
 
       server.registerTool(
@@ -121,16 +162,29 @@ export function mcpHandlerFor(userId: string) {
         "publish_game",
         {
           title: "Publish a game",
-          description: "Make the game public at its play link and list it in the MESH feed. Only call when the creator explicitly says to publish.",
-          inputSchema: z.object({ gameId: z.string() }),
+          description:
+            "Make the game public at its play link and list it in the MESH feed. Only when the creator says to publish. " +
+            "Two steps: call it first without confirmed to get the title, version and account it will publish under; show those to the creator; " +
+            "then call it again with confirmed: true once they say yes.",
+          inputSchema: z.object({
+            gameId: z.string(),
+            confirmed: z.boolean().optional().describe("true only after the creator has seen the title, version and account and said yes"),
+          }),
+          annotations: { openWorldHint: true },
         },
-        async ({ gameId }) => run(async () => ({ ...(await publishGame(userId, gameId)), next: "Give the creator the play link to share." })),
+        async ({ gameId, confirmed }) =>
+          run(async () => {
+            if (!confirmed) return publishConfirmation(await publishTarget(userId, gameId), await getAccount(userId));
+            return { published: true, ...(await publishGame(userId, gameId)), account: await savedTo(), next: AFTER_PUBLISH };
+          }),
       );
     },
     {
       serverInfo: { name: "MESH Games", version: "0.1.0" },
       instructions:
-        "MESH turns sports game ideas into shareable browser games. When the user wants to make or change a game, call get_build_guide first, follow it, then use create_game / update_game. Never publish without the user's go-ahead.",
+        "MESH turns sports game ideas into shareable browser games. When the user wants to make or change a game, call get_build_guide first, follow it, then use create_game / update_game. " +
+        `If they want to make a game but haven't said what kind (for example "I want to build a game with MESH"), reply with just: "${OPENER}" ` +
+        "Never publish without the user's go-ahead, and confirm the account first (publish_game explains how).",
     },
   );
 }
