@@ -2,7 +2,14 @@ import { APP_URL } from "./env";
 import { KIT_JS } from "./kit";
 
 // The kit is inlined so a game never waits on (or fails to load) a second file.
-const KIT_TAG = `<script>${KIT_JS.replace("__MESH_API__", APP_URL)}</script>`;
+// data: for live games, the data set versions pinned at publish. They go in data URLs so a new publish is never served from an old cache.
+export type FrameConfig = { id: string | null; stage: "live" | "preview"; version: number | null; data?: Record<string, number> | null };
+/** A short key for a published game's code and data versions, used in its frame URL so each publish gets fresh caches. */
+export const releaseKey = (version: number, data: Record<string, number> | null) =>
+  [version, ...Object.entries(data ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, v]) => `${name}.${v}`)].join("-");
+export const kitScript = (config: FrameConfig) =>
+  KIT_JS.replace("__MESH_API__", () => APP_URL).replace("__MESH_CONFIG__", () => JSON.stringify(config).replace(/</g, "\\u003c"));
+const kitTag = (config: FrameConfig) => `<script>${kitScript(config)}</script>`;
 const KIT_SRC_TAG = /<script[^>]+src=["'][^"']*\/kit\/v1\.js["'][^>]*>\s*<\/script>/gi;
 
 /**
@@ -10,10 +17,15 @@ const KIT_SRC_TAG = /<script[^>]+src=["'][^"']*\/kit\/v1\.js["'][^>]*>\s*<\/scri
  * directive gives it an opaque origin: it can't read MESH cookies, storage or
  * pages, and can only reach the MESH data API and a few script CDNs.
  */
-export function gameFrameResponse(html: string, opts: { cache: boolean }) {
-  // Drop any <script src=".../kit/v1.js"> the game added, then inline the kit first thing in <head>.
+/** The game document with the kit inlined first thing in <head> (any <script src=".../kit/v1.js"> it added is dropped). */
+export function gameDocument(html: string, config: FrameConfig) {
   const stripped = html.replace(KIT_SRC_TAG, "");
-  const doc = /<head[^>]*>/i.test(stripped) ? stripped.replace(/<head[^>]*>/i, (m) => `${m}${KIT_TAG}`) : KIT_TAG + stripped;
+  const tag = kitTag(config);
+  return /<head[^>]*>/i.test(stripped) ? stripped.replace(/<head[^>]*>/i, (m) => `${m}${tag}`) : tag + stripped;
+}
+
+export function gameFrameResponse(html: string, opts: { cache: boolean; config: FrameConfig }) {
+  const doc = gameDocument(html, opts.config);
   const csp = [
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
     "default-src 'none'",

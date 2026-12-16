@@ -6,5 +6,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const found = await loadPlayable({ id });
   if (!found) return new Response("Game not found", { status: 404 });
-  return gameFrameResponse(found.html, { cache: false });
+  return gameFrameResponse(found.html, { cache: false, config: { id: found.game.id, stage: "preview", version: found.version } });
 }

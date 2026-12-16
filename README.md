@@ -11,18 +11,35 @@ serves them, checks facts against its sports data, and handles sharing and plays
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| MCP server | `src/app/api/mcp`, `src/lib/mcp/` | Tools the creator's AI calls: build guide, examples, player lookup, create/update/publish |
+| MCP server | `src/app/api/mcp`, `src/lib/mcp/` | Tools the creator's AI calls: plan, save data, build, update, publish, stats |
+| MESH Studio | `src/studio/`, `src/lib/mcp/studio.ts` | The MCP App: the MESH screen that shows inside Claude for plan, data, build, test play, publish, stats and versions |
 | Build guide | `src/lib/mcp/guide.ts` | The instructions every AI reads first. The main lever for game quality |
-| Game Kit | `src/lib/kit.ts` | `window.MESH`, inlined into every game: data, daily seed, save/load, finish, share |
+| Game Kit | `src/lib/kit.ts` | `window.MESH`, inlined into every game: game data, history, daily seed, save/load, finish, share |
+| Game data | `src/lib/data.ts`, `src/lib/data-report.ts`, `/api/games/[id]/data/[name]` | Versioned data sets per game (answer banks, daily puzzles, map targets). Daily rows are served only once their day arrives |
+| Build checks | `src/lib/checks.ts` | What MESH checks before saving a game; failures block the save |
+| Plays | `src/lib/plays.ts`, `src/lib/stats.ts`, `/api/games/[id]/play`, `/me` | Every play, with an anonymous player id: player history and streaks, creator stats |
 | Auth | `src/lib/auth.ts`, `/login`, `/consent` | MESH accounts and the OAuth flow AI apps use to connect (better-auth + MCP plugin) |
 | Play pages | `/g/[slug]`, `/preview/[id]` | The page around a game: header, share, plays |
 | Game frame | `src/lib/frame.ts` | Serves a game as a sandboxed document with its own opaque origin |
 | Sports data | `src/lib/sports/data.ts`, `/api/data/players` | Placeholder sample data. Replace with the real player database |
 | Database | `src/lib/db/` | Postgres via Drizzle: games, versions, plays, plus auth tables |
 
-A game is one HTML file stored in Postgres (every version kept). The play page shows it in
+A game is one HTML file stored in Postgres (every version kept), plus any data sets it reads
+(every version kept too). Publishing pins a code version and a version of each data set; edits
+and new data stay drafts until the next publish. Previews always use the newest drafts, and
+test plays (`stage = preview`) never count toward stats. The play page shows it in
 an iframe whose response carries a CSP `sandbox`, so game code can't read MESH cookies or
 pages and can only call the MESH data API.
+
+### MESH Studio (the MCP App)
+
+Hosts that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) show MESH Studio in
+the chat whenever a creator plans, loads data, builds, publishes or checks stats. It is plain
+TypeScript in `src/studio/`, bundled by `scripts/build-studio.mjs` (runs before `dev`, `build` and
+`typecheck`) into `src/lib/studio/bundle.generated.ts`, and served as the `ui://mesh/studio/<hash>`
+resource. The card calls the app-only `studio` tool for its own actions and fetches game source,
+data and plays from the API directly. Test plays run in a nested sandboxed frame inside the card.
+Hosts without MCP Apps get the same tools with text results.
 
 ## Run it locally
 
@@ -50,7 +67,8 @@ Schema changes: edit `src/lib/db/schema.ts`, run `npm run db:generate`, commit t
 ## Scripts
 
 - `npm run dev` / `build` / `start`
-- `npm run typecheck`, `npm run lint`
+- `npm run typecheck`, `npm run lint`, `npm test` (unit tests for checks, data reports, stats, file parsing)
+- `npm run studio:build` (bundle MESH Studio; runs automatically before dev, build and typecheck)
 - `npm run db:push` (sync schema), `db:generate` / `db:migrate` (migration files)
 - `npm run auth:generate` (regenerate `src/lib/db/auth-schema.ts` after changing auth plugins)
 
@@ -58,7 +76,7 @@ Schema changes: edit `src/lib/db/schema.ts`, run `npm run db:generate`, commit t
 
 - Real player database behind `src/lib/sports/data.ts` (same function signatures).
 - Share images (OG cards per game and per result).
-- Leaderboards and daily stats from the `plays` table.
+- Leaderboards from the `plays` table (history and creator stats are done).
 - Creator profiles and a game page in the feed with plays and remix.
 - Ads on play pages; creator payouts.
 - Moderation: report button, review queue, takedowns.

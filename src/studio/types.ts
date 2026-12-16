@@ -1,0 +1,91 @@
+// What MESH tools send to MESH Studio (the in-chat app) as structuredContent. Shared by the
+// server (src/lib/mcp) and the view (src/studio), so it imports nothing at runtime.
+import type { Check } from "../lib/checks";
+import type { DataReport } from "../lib/data-report";
+
+export type Account = { name: string; email: string };
+
+export type DataSetSummary = {
+  name: string;
+  description: string;
+  version: number;
+  live: number | null;
+  rows: number;
+  bytes: number;
+  release: "all" | "daily";
+  keyField: string | null;
+  updatedAt: string;
+};
+
+export type GameDetail = {
+  id: string;
+  title: string;
+  description: string;
+  status: "draft" | "published" | "removed";
+  built: boolean;
+  version: number;
+  publishedVersion: number | null;
+  plan: { pitch: string; howToPlay: string[]; cadence: "daily" | "unlimited"; datasets: { name: string; description: string }[] } | null;
+  play: string;
+  preview: string;
+  plays: number;
+  changes: { codeChanged: boolean; dataChanges: { name: string; version: number; live: number | null; rows: number }[]; any: boolean };
+  data: DataSetSummary[];
+};
+
+export type GameListItem = {
+  id: string;
+  title: string;
+  description: string;
+  status: "draft" | "published" | "removed";
+  built: boolean;
+  version: number;
+  publishedVersion: number | null;
+  cadence: "daily" | "unlimited" | null;
+  plays: number;
+  unpublishedChanges: boolean;
+  updatedAt: string;
+  play: string;
+  preview: string;
+};
+
+export type Stats = {
+  gameId: string;
+  title: string;
+  allTimePlays: number;
+  testPlays: number;
+  last90Days: {
+    plays: number;
+    players: number;
+    returningPlayers: number;
+    averageScore: number | null;
+    today: { day: string; plays: number; players: number };
+    days: { day: string; plays: number; players: number }[];
+    scoreSpread: number[];
+  };
+  recent: { day: string | null; score: number | null; maxScore: number | null; summary: string | null; at: string }[];
+};
+
+export type Version = { version: number; note: string; createdAt: string; bytes: number; live: boolean; current: boolean };
+
+export type DataRows = Omit<DataSetSummary, "rows" | "updatedAt"> & {
+  rowCount: number;
+  report: DataReport;
+  offset: number;
+  rows: Record<string, unknown>[];
+  note: string;
+  createdAt: string;
+};
+
+export type SavedData = { name: string; version: number; live: number | null; added: number; release: "all" | "daily"; report: DataReport };
+
+export type StudioPayload =
+  | { view: "home"; account: Account; games: GameListItem[] }
+  | { view: "plan"; account: Account; game: GameDetail }
+  | { view: "game"; account: Account; game: GameDetail; checks?: Check[]; saved?: { version: number } }
+  | { view: "data"; account: Account; game: GameDetail; saved: SavedData }
+  | { view: "publish"; account: Account; game: GameDetail; effect: string }
+  | { view: "published"; account: Account; game: GameDetail }
+  | { view: "stats"; account: Account; game: GameDetail; stats: Stats }
+  | { view: "rows"; account: Account; game: GameDetail; dataset: DataRows }
+  | { view: "versions"; account: Account; game: GameDetail; versions: Version[] };

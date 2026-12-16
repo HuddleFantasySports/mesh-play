@@ -11,7 +11,10 @@ export default async function Home() {
         <span className="font-[family-name:var(--font-display)] text-2xl tracking-wide text-white/70">MESH GAMES</span>
         <h1 className="font-[family-name:var(--font-display)] text-6xl leading-[0.9]">Sports games anyone can build</h1>
         <p className="text-white/70">Play in seconds, no account needed. Have an idea? Describe it to your AI and it builds the game on MESH.</p>
-        <Link href="/build" className="self-start rounded-full bg-white px-5 py-3 font-semibold text-black">Build a game</Link>
+        <div className="flex items-center gap-3">
+          <Link href="/build" className="rounded-full bg-white px-5 py-3 font-semibold text-black">Build a game</Link>
+          <Link href="/me" className="rounded-full bg-white/10 px-5 py-3 font-semibold">Your games</Link>
+        </div>
       </header>
 
       <section className="flex flex-col gap-2">
