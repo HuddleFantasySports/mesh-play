@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { Logo } from "../SiteHeader";
 
 // Shown when a creator connects MESH to their AI app. After signing in, the
 // OAuth client plugin continues the pending authorization automatically.
@@ -26,32 +27,34 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-8">
-      <div>
-        <span className="font-[family-name:var(--font-display)] text-2xl tracking-wide text-white/70">MESH GAMES</span>
-        <h1 className="font-[family-name:var(--font-display)] text-5xl leading-[0.9]">{mode === "in" ? "Sign in" : "Create your account"}</h1>
-        <p className="mt-2 text-white/70">Sign in so your AI can build games in your MESH account.</p>
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-8">
+      <Logo />
+      <div className="card flex flex-col gap-5 !rounded-[28px] !p-7">
+      <div className="flex flex-col gap-2">
+        <h1 className="d text-[34px]">{mode === "in" ? "Sign in to MESH" : "Create your account"}</h1>
+        <p className="text-ink2">Sign in so your AI can build games in your MESH account.</p>
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {mode === "up" && (
-          <label className="flex flex-col gap-1 text-sm">Name
-            <input id="name" value={name} onChange={(e) => setName(e.target.value)} className="rounded-xl bg-white/10 px-3 py-3 text-base" autoComplete="name" />
+          <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink2">Name
+            <input id="name" value={name} onChange={(e) => setName(e.target.value)} className="field text-ink" autoComplete="name" />
           </label>
         )}
-        <label className="flex flex-col gap-1 text-sm">Email
-          <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="rounded-xl bg-white/10 px-3 py-3 text-base" autoComplete="email" />
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink2">Email
+          <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="field text-ink" autoComplete="email" />
         </label>
-        <label className="flex flex-col gap-1 text-sm">Password
-          <input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="rounded-xl bg-white/10 px-3 py-3 text-base" autoComplete={mode === "in" ? "current-password" : "new-password"} />
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink2">Password
+          <input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="field text-ink" autoComplete={mode === "in" ? "current-password" : "new-password"} />
         </label>
-        {error && <p role="alert" className="text-sm text-[#ff8a7a]">{error}</p>}
-        <button disabled={busy} className="rounded-full bg-white px-5 py-3 font-semibold text-black disabled:opacity-50">
+        {error && <p role="alert" className="rounded-[14px] bg-[#ffe1de] px-3.5 py-2.5 text-sm font-semibold text-[#8a1c14]">{error}</p>}
+        <button disabled={busy} className="btn mt-1 !h-14 text-base">
           {busy ? "One sec…" : mode === "in" ? "Sign in" : "Create account"}
         </button>
       </form>
-      <button type="button" onClick={() => setMode(mode === "in" ? "up" : "in")} className="text-sm text-white/70 underline-offset-4 hover:underline">
+      <button type="button" onClick={() => setMode(mode === "in" ? "up" : "in")} className="text-sm font-bold underline underline-offset-4">
         {mode === "in" ? "New to MESH? Create an account" : "Have an account? Sign in"}
       </button>
+      </div>
     </main>
   );
 }

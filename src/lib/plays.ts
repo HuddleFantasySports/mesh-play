@@ -73,7 +73,7 @@ export async function playerGames(playerId: string, today = utcToday()) {
       const g = games.find((x) => x.id === id);
       if (!g || g.status !== "published") return null;
       const h = playerHistory(rows.filter((r) => r.gameId === id), today);
-      return { slug: g.slug, title: g.title, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null, recent: h.plays.slice(0, 7) };
+      return { id: g.id, slug: g.slug, title: g.title, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null, recent: h.plays.slice(0, 7) };
     })
     .filter((x) => x !== null);
 }

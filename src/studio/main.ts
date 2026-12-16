@@ -4,6 +4,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import type { DataRows, GameDetail, GameListItem, SavedData, Stats, StudioPayload, Version } from "./types";
 import type { Check } from "../lib/checks";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
+import { coverColors } from "../lib/cover";
 
 declare global {
   interface Window { MESH_STUDIO: { api: string } }
@@ -158,16 +159,9 @@ function statusPill(g: { status: string; publishedVersion: number | null; versio
   if (g.status === "published") return pending ? h("span", { class: "pill pending" }, "Live · changes waiting") : h("span", { class: "pill live" }, "Live");
   return h("span", { class: "pill draft" }, "Draft");
 }
-// Each game gets a colour block, as game covers do on MESH. Picked from its id so it never changes.
-const COVERS: [string, string][] = [["#087F45", "#fff"], ["#FF6B2C", "#0E0F12"], ["#3F5BFF", "#fff"], ["#FFD43B", "#0E0F12"], ["#B8A4FF", "#0E0F12"], ["#0E0F12", "#CCF34A"], ["#E5392F", "#fff"], ["#16213E", "#fff"]];
-function coverColors(id: string): [string, string] {
-  let x = 0;
-  for (const c of id) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return COVERS[x % COVERS.length];
-}
 function coverStyle(id: string) {
-  const [bg, fg] = coverColors(id);
-  return { style: `background-color:${bg};color:${fg}`, light: fg !== "#fff" && bg !== "#0E0F12" };
+  const c = coverColors(id);
+  return { style: `background-color:${c.bg};color:${c.fg}`, light: c.light };
 }
 function gameHeader(g: GameDetail, sub?: Child) {
   const c = coverStyle(g.id);

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -9,9 +9,9 @@ export function CopyButton({ text }: { text: string }) {
       onClick={async () => {
         try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* select manually */ }
       }}
-      className="shrink-0 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-black"
+      className="btn shrink-0 !h-[46px] !rounded-[14px]"
     >
-      {done ? "Copied" : "Copy"}
+      {done ? "Copied" : label}
     </button>
   );
 }

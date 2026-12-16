@@ -1,12 +1,54 @@
 @import "tailwindcss";
 
-html,
-body {
-  background: #0b0b12;
-  color: #f4f4f7;
+/* MESH's design: the prototype's soft grey pages, white cards, ink pills, lime for go,
+   Archivo wide display type and Schibsted Grotesk body. */
+@theme {
+  --color-bg: #edeff2;
+  --color-card: #ffffff;
+  --color-surf: #f4f5f7;
+  --color-line: #dde0e5;
+  --color-ink: #0e0f12;
+  --color-ink2: #5a5f69;
+  --color-green: #087f45;
+  --color-green2: #12a35c;
+  --color-cobalt: #3f5bff;
+  --color-tang: #ff6b2c;
+  --color-lilac: #b8a4ff;
+  --color-sun: #ffd43b;
+  --color-lime: #ccf34a;
+  --color-red: #e5392f;
+  --font-display: var(--font-archivo), "Arial Black", sans-serif;
+  --font-sans: var(--font-schibsted), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-card: 22px;
 }
 
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+body { font: 16px/1.5 var(--font-sans); }
+
 :focus-visible {
-  outline: 2px solid #c9b8ff;
-  outline-offset: 3px;
+  outline: 3px solid var(--color-cobalt);
+  outline-offset: 2px;
+}
+
+@layer components {
+  /* Display type: wide, heavy, tight. */
+  .d { font-family: var(--font-display); font-stretch: 125%; font-weight: 800; letter-spacing: -0.02em; line-height: 0.95; }
+  .card { background: var(--color-card); border-radius: var(--radius-card); padding: 22px 24px; }
+  .btn { height: 48px; padding: 0 22px; border-radius: 24px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; font-size: 15px; white-space: nowrap; background: var(--color-ink); color: #fff; cursor: pointer; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-lime { background: var(--color-lime); color: var(--color-ink); }
+  .btn-white { background: #fff; color: var(--color-ink); }
+  .btn-soft { background: var(--color-surf); color: var(--color-ink); }
+  .btn-sm { height: 40px; padding: 0 16px; font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px; font-weight: 700; font-size: 13px; white-space: nowrap; background: var(--color-surf); }
+  .field { height: 54px; border-radius: 14px; background: var(--color-surf); border: 0; padding: 0 16px; font-size: 17px; width: 100%; }
+  .eyebrow { font-weight: 700; font-size: 12px; color: var(--color-ink2); text-transform: uppercase; letter-spacing: 0.05em; }
+  /* Colour-block covers carry yard lines, like the prototype's. */
+  .cover { position: relative; overflow: hidden; border-radius: var(--radius-card); background-image: repeating-linear-gradient(90deg, transparent 0 86px, rgba(255, 255, 255, 0.14) 86px 91px); }
+  .cover-light { background-image: repeating-linear-gradient(90deg, transparent 0 86px, rgba(14, 15, 18, 0.07) 86px 91px); }
 }

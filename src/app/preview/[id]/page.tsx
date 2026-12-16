@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { loadPlayable } from "@/lib/games";
 import { APP_URL } from "@/lib/env";
 import { GameFrame } from "../../g/GameFrame";
+import { GameStage } from "../../g/GameStage";
 
 export const metadata: Metadata = { title: "Preview · MESH", robots: { index: false } };
 
@@ -11,13 +12,21 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
   const found = await loadPlayable({ id });
   if (!found) notFound();
   const { game, version } = found;
+  const state = game.status === "published" ? (game.publishedVersion === version ? "Live" : "Unpublished changes") : "Draft";
   return (
-    <div className="flex h-dvh flex-col bg-[#0b0b12] text-white">
-      <header className="flex items-center gap-3 bg-amber-300 px-4 py-2 text-sm font-semibold text-black">
-        <span className="min-w-0 flex-1 truncate">Preview · {game.title} · v{version}</span>
-        <span className="text-xs">{game.status === "published" ? (game.publishedVersion === version ? "Live" : "Unpublished changes") : "Draft"} · test plays don’t count</span>
-      </header>
+    <GameStage
+      gameId={game.id}
+      title={game.title}
+      description={game.description}
+      label={`Preview · v${version}`}
+      banner={
+        <div className="flex shrink-0 items-center gap-3 bg-sun px-4 py-2 text-sm font-bold text-ink">
+          <span className="min-w-0 flex-1 truncate">Preview · only you can see this</span>
+          <span className="shrink-0 text-xs">{state} · test plays don’t count</span>
+        </div>
+      }
+    >
       <GameFrame gameId={game.id} version={version} src={`/preview/${id}/frame`} title={game.title} shareUrl={`${APP_URL}/preview/${id}`} stage="preview" />
-    </div>
+    </GameStage>
   );
 }

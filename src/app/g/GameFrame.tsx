@@ -107,27 +107,27 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
         title={props.title}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         allow="clipboard-write"
-        className="min-h-0 w-full flex-1 border-0 bg-[#0b0b12]"
+        className="min-h-0 w-full flex-1 border-0 bg-white"
       />
       {result && (
-        <div className="flex items-center gap-3 border-t border-white/10 bg-[#12121c] px-4 py-3">
+        <div className="flex items-center gap-3 border-t border-line bg-white px-4 py-3">
           <button type="button" onClick={() => setSheet(true)} className="flex min-w-0 flex-1 items-center gap-4 text-left">
             {history ? (
               <>
                 <Stat label="Streak" value={history.streak.current} />
                 <Stat label="Played" value={history.played} />
                 <Stat label="Best" value={history.best ?? "–"} />
-                <span className="ml-auto shrink-0 text-sm font-semibold text-white/80">Your history</span>
+                <span className="btn btn-soft btn-sm ml-auto shrink-0">Your history</span>
               </>
             ) : (
-              <p className="min-w-0 flex-1 truncate text-sm text-white/70">{result.summary || "Nice round."}</p>
+              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink2">{result.summary || "Nice round."}</p>
             )}
           </button>
         </div>
       )}
       {sheet && history && <HistorySheet history={history} title={props.title} onClose={() => setSheet(false)} />}
       {toast && (
-        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-full bg-white px-4 py-2 text-center text-sm font-semibold text-black">
+        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-center text-sm font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,.25)]">
           {toast}
         </div>
       )}
@@ -138,43 +138,43 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <span className="flex flex-col leading-none">
-      <span className="font-[family-name:var(--font-display)] text-2xl tabular-nums">{value}</span>
-      <span className="text-[11px] uppercase tracking-wide text-white/50">{label}</span>
+      <span className="d text-2xl tabular-nums">{value}</span>
+      <span className="mt-1 text-xs font-bold text-ink2">{label}</span>
     </span>
   );
 }
 
 function HistorySheet({ history, title, onClose }: { history: History; title: string; onClose: () => void }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Your history in ${title}`} className="absolute inset-0 z-10 flex flex-col justify-end bg-black/60" onClick={onClose}>
-      <div className="max-h-[80%] overflow-y-auto rounded-t-3xl bg-[#12121c] px-4 pb-8 pt-5" onClick={(e) => e.stopPropagation()}>
+    <div role="dialog" aria-modal="true" aria-label={`Your history in ${title}`} className="absolute inset-0 z-10 flex flex-col justify-end bg-[rgba(14,15,18,.55)]" onClick={onClose}>
+      <div className="max-h-[85%] overflow-y-auto rounded-t-[28px] bg-white px-5 pb-8 pt-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="min-w-0 flex-1 truncate font-[family-name:var(--font-display)] text-3xl">Your history</h2>
-          <button type="button" onClick={onClose} className="rounded-full bg-white/10 px-3 py-1 text-sm font-semibold">Done</button>
+          <h2 className="d min-w-0 flex-1 truncate text-[28px]">Your history</h2>
+          <button type="button" onClick={onClose} className="btn btn-soft btn-sm">Done</button>
         </div>
-        <div className="mb-5 grid grid-cols-4 gap-2">
+        <div className="mb-5 grid grid-cols-2 gap-2">
           {[
             ["Played", history.played],
             ["Streak", history.streak.current],
             ["Best streak", history.streak.best],
             ["Avg", history.average === null ? "–" : `${history.average}%`],
-          ].map(([l, v]) => (
-            <div key={l} className="rounded-2xl bg-white/5 px-2 py-3 text-center">
-              <div className="font-[family-name:var(--font-display)] text-3xl tabular-nums">{v}</div>
-              <div className="text-[11px] uppercase tracking-wide text-white/50">{l}</div>
+          ].map(([l, v], i) => (
+            <div key={l} className={`rounded-[18px] px-4 py-3 ${["bg-lime", "bg-surf", "bg-lilac", "bg-surf"][i]}`}>
+              <div className="d text-3xl tabular-nums">{v}</div>
+              <div className="mt-1 text-[13px] font-bold">{l}</div>
             </div>
           ))}
         </div>
         <ul className="flex flex-col gap-1">
           {history.plays.map((p) => (
-            <li key={p.at} className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2 text-sm">
-              <span className="w-24 shrink-0 tabular-nums text-white/60">{p.day}</span>
+            <li key={p.at} className="flex items-center gap-3 border-t border-line py-2.5 text-sm first:border-t-0">
+              <span className="w-24 shrink-0 tabular-nums text-ink2">{p.day}</span>
               <span className="min-w-0 flex-1 truncate">{p.summary?.split("\n")[0] || "Played"}</span>
-              <span className="shrink-0 tabular-nums font-semibold">{p.maxScore ? `${p.score}/${p.maxScore}` : p.score ?? ""}</span>
+              <span className="d shrink-0 tabular-nums">{p.maxScore ? `${p.score}/${p.maxScore}` : p.score ?? ""}</span>
             </li>
           ))}
         </ul>
-        <a href="/me" className="mt-5 block text-center text-sm font-semibold text-white/70 underline-offset-4 hover:underline">All your MESH games</a>
+        <a href="/me" className="btn btn-soft mt-5 w-full">All your MESH games</a>
       </div>
     </div>
   );

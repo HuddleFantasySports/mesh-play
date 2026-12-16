@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadPlayable } from "@/lib/games";
 import { APP_URL } from "@/lib/env";
 import { releaseKey } from "@/lib/frame";
 import { GameFrame } from "../GameFrame";
+import { GameStage } from "../GameStage";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -27,14 +27,8 @@ export default async function PlayPage({ params }: Props) {
   if (!found) notFound();
   const { game } = found;
   return (
-    <div className="flex h-dvh flex-col bg-[#0b0b12] text-white">
-      <header className="flex items-center gap-3 px-4 py-2 text-sm">
-        <Link href="/" className="font-[family-name:var(--font-display)] text-xl tracking-wide">MESH</Link>
-        <span className="min-w-0 flex-1 truncate text-white/60">{game.title}</span>
-        <Link href="/me" className="text-xs font-semibold text-white/70">Your games</Link>
-        <Link href="/build" className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Build a game</Link>
-      </header>
+    <GameStage gameId={game.id} title={game.title} description={game.description} label={`${game.plays.toLocaleString()} ${game.plays === 1 ? "play" : "plays"}`}>
       <GameFrame gameId={game.id} version={found.version} src={`/g/${slug}/frame?v=${releaseKey(found.version, game.publishedData)}`} title={game.title} shareUrl={`${APP_URL}/g/${slug}`} stage="live" />
-    </div>
+    </GameStage>
   );
 }

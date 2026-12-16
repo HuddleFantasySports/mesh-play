@@ -1,54 +1,72 @@
 import Link from "next/link";
 import { MCP_URL } from "@/lib/env";
+import { SiteFooter, SiteHeader } from "../SiteHeader";
 import { CopyButton } from "./CopyButton";
 
 export const metadata = { title: "Build a game · MESH" };
 
-const steps: { app: string; how: string[] }[] = [
-  {
-    app: "Claude (web, desktop or phone)",
-    how: [
-      "On claude.ai, open Settings → Connectors → Add custom connector.",
-      "Name it MESH Games and paste the URL above.",
-      "Click Connect and sign in to MESH. It then works in the Claude phone app too.",
-    ],
-  },
-  {
-    app: "Other AI apps that support MCP (Cursor, VS Code and more)",
-    how: ["Add a remote MCP server with the URL above.", "Sign in to MESH when your app asks."],
-  },
+const IDEAS = [
+  ["NFL", "#087F45", "A daily game: name the most obscure Packers receiver you can. Rarer names score more."],
+  ["NBA", "#FF6B2C", "Higher or lower on career points. Ten rounds, one miss and you’re out."],
+  ["Golf", "#12A35C", "Guess the course from one famous hole. Three guesses."],
+  ["Greek Life", "#B8A4FF", "Our chapter’s trivia night: ten questions, one leaderboard."],
 ];
 
 export default function BuildPage() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-8 px-4 py-8">
-      <Link href="/" className="font-[family-name:var(--font-display)] text-2xl tracking-wide text-white/70">MESH GAMES</Link>
-      <header className="flex flex-col gap-3">
-        <h1 className="font-[family-name:var(--font-display)] text-5xl leading-[0.9]">Build with your AI</h1>
-        <p className="text-white/70">
-          Connect MESH to the AI you already use, then just describe your game: “a daily game where you name the most obscure
-          Packers receiver you can.” Your AI builds it, sends you a preview, and publishes it when you say so.
-        </p>
-      </header>
-
-      <section className="flex flex-col gap-2 rounded-2xl bg-white/5 p-4">
-        <span className="text-sm font-semibold text-white/60">Connector URL</span>
-        <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-xl bg-black/40 px-3 py-2 text-sm">{MCP_URL}</code>
-          <CopyButton text={MCP_URL} />
-        </div>
-      </section>
-
-      {steps.map((s) => (
-        <section key={s.app} className="flex flex-col gap-2">
-          <h2 className="font-semibold">{s.app}</h2>
-          <ol className="list-decimal space-y-1 pl-5 text-white/80">
-            {s.how.map((h) => <li key={h}>{h}</li>)}
-          </ol>
+    <>
+      <SiteHeader>
+        <Link href="/me" className="btn btn-white btn-sm">Your games</Link>
+      </SiteHeader>
+      <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 pt-4">
+        <section className="grid items-center gap-10 rounded-[32px] bg-ink px-[clamp(22px,4vw,52px)] py-[clamp(28px,4vw,48px)] text-white md:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
+          <div className="flex flex-col gap-5">
+            <h1 className="d text-[clamp(42px,6.2vw,80px)]">Describe it.<br /><span className="text-lime">Your AI builds it.</span></h1>
+            <p className="max-w-xl text-lg text-[#c6cad2]">Build in your own Claude chat, on desktop or your phone. Connect MESH once and MESH Studio opens right in the chat to plan, build, test and publish your game.</p>
+          </div>
+          <div className="flex flex-col gap-2.5" aria-hidden="true">
+            <div className="max-w-[380px] self-end rounded-[22px] rounded-br-md bg-lilac px-4 py-3.5 text-[15px] font-medium text-ink">I want to build a game with MESH.</div>
+            <div className="max-w-[420px] rounded-[22px] rounded-bl-md bg-[#1b1d22] px-4 py-3.5 text-[15px] text-[#d9dce2]">What kind of game are you looking to build?</div>
+            <div className="max-w-[380px] self-end rounded-[22px] rounded-br-md bg-lilac px-4 py-3.5 text-[15px] font-medium text-ink">One NFL history question a day. Three guesses.</div>
+          </div>
         </section>
-      ))}
 
-      <p className="text-sm text-white/50">You need a free MESH account. Your games, plays and links stay in your account.</p>
-    </main>
+        <div className="grid gap-[18px] md:grid-cols-3">
+          <div className="card flex flex-col gap-3.5">
+            <span className="flex items-center gap-3"><span className="d grid h-[38px] w-[38px] place-items-center rounded-full bg-lime text-[17px]">1</span><span className="d text-xl">Connect MESH</span></span>
+            <div className="flex gap-2">
+              <code className="flex h-[46px] min-w-0 flex-1 items-center truncate rounded-[14px] bg-surf px-3.5 font-mono text-[13px]">{MCP_URL}</code>
+              <CopyButton text={MCP_URL} />
+            </div>
+            <span className="text-sm text-ink2">In Claude: Settings → Connectors → Add custom connector → paste, then sign in to MESH. It works in the Claude phone app too.</span>
+          </div>
+          <div className="card flex flex-col gap-3.5">
+            <span className="flex items-center gap-3"><span className="d grid h-[38px] w-[38px] place-items-center rounded-full bg-sun text-[17px]">2</span><span className="d text-xl">Say what you want</span></span>
+            <span className="text-[15px] text-ink2">Start a chat with “I want to build a game with MESH” and describe your idea in plain words. MESH asks only what it needs.</span>
+          </div>
+          <div className="card flex flex-col gap-3.5">
+            <span className="flex items-center gap-3"><span className="d grid h-[38px] w-[38px] place-items-center rounded-full bg-lilac text-[17px]">3</span><span className="d text-xl">Try it, then publish</span></span>
+            <span className="text-[15px] text-ink2">Play your game right in MESH Studio. Change anything by asking. It goes public only when you press Go live.</span>
+          </div>
+        </div>
+
+        <p className="text-sm text-ink2">Using another AI app that supports MCP (Cursor, VS Code and more)? Add a remote MCP server with the URL above and sign in to MESH when it asks.</p>
+
+        <section className="pt-6">
+          <div className="mb-5 flex flex-col"><h2 className="d text-[clamp(26px,3vw,34px)]">Steal an idea</h2><span className="text-ink2">Paste one into Claude to get started.</span></div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {IDEAS.map(([sport, color, idea]) => (
+              <div key={idea} className="card flex min-h-[170px] flex-col gap-3 !p-5">
+                <span className="flex items-center gap-2 text-[13px] font-extrabold"><i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />{sport}</span>
+                <span className="font-medium">{idea}</span>
+                <span className="mt-auto"><CopyButton text={`I want to build a game with MESH. ${idea}`} label="Copy prompt" /></span>
+              </div>
+            ))}
+          </div>
+        </section>
+        <p className="text-sm text-ink2">You need a free MESH account. Your games, plays and links stay in your account.</p>
+      </main>
+      <SiteFooter />
+    </>
   );
 }
