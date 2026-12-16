@@ -41,6 +41,7 @@ export async function gameDetail(ownerId: string, gameId: string): Promise<GameD
     version: g.currentVersion,
     publishedVersion: g.publishedVersion,
     plan: g.plan ?? null,
+    previewKey: g.previewKey,
     plays: g.plays,
     changes: await pendingChanges(g),
     data: await dataSummary(g.id, g.publishedData, g.status === "published"),

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { pgTable, text, integer, timestamp, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
 
 // Auth tables (users, sessions, OAuth clients, tokens) live in ./auth-schema.ts,
@@ -10,6 +11,8 @@ export const games = pgTable(
     id: text("id").primaryKey(),
     slug: text("slug").notNull(),
     ownerId: text("owner_id").notNull(),
+    // Secret part of the preview link. Drafts are only served to someone who has it (the game id is public).
+    previewKey: text("preview_key").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     // draft: only the owner and the preview link see it. published: listed and playable.
@@ -28,6 +31,7 @@ export const games = pgTable(
   },
   (t) => [
     uniqueIndex("games_slug_idx").on(t.slug),
+    uniqueIndex("games_preview_key_idx").on(t.previewKey),
     index("games_owner_idx").on(t.ownerId),
     index("games_status_published_idx").on(t.status, t.publishedAt),
   ],
@@ -74,6 +78,8 @@ export const gameData = pgTable(
     batchId: text("batch_id"),
     note: text("note").notNull().default(""),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    // Last batch added to this version; a batch upload stays open for 30 minutes after its last batch.
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("game_data_game_name_version_idx").on(t.gameId, t.name, t.version)],
 );

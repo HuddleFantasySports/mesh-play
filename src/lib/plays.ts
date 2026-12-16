@@ -11,6 +11,8 @@ export const PLAYER_ID = /^[a-zA-Z0-9_-]{8,64}$/;
 export type PlayInput = {
   playerId?: string;
   stage: "live" | "preview";
+  /** The game's preview key; test plays are only accepted with it. */
+  key?: string;
   gameVersion?: number;
   day?: string;
   score?: number;
@@ -21,9 +23,10 @@ export type PlayInput = {
 };
 
 export async function recordPlay(gameId: string, p: PlayInput) {
-  const [g] = await db.select({ id: schema.games.id, status: schema.games.status }).from(schema.games).where(eq(schema.games.id, gameId));
+  const [g] = await db.select({ id: schema.games.id, status: schema.games.status, previewKey: schema.games.previewKey }).from(schema.games).where(eq(schema.games.id, gameId));
   if (!g || g.status === "removed") return false;
   if (p.stage === "live" && g.status !== "published") return false;
+  if (p.stage === "preview" && p.key !== g.previewKey) return false;
   await db.insert(schema.plays).values({
     id: newId(),
     gameId,
@@ -43,8 +46,12 @@ export async function recordPlay(gameId: string, p: PlayInput) {
 
 const playCols = { day: schema.plays.day, score: schema.plays.score, maxScore: schema.plays.maxScore, summary: schema.plays.summary, createdAt: schema.plays.createdAt, playerId: schema.plays.playerId };
 
-/** One player's history in one game (what MESH.history() returns). */
-export async function historyFor(gameId: string, playerId: string, stage: "live" | "preview", today = utcToday()) {
+/** One player's history in one game (what MESH.history() returns). Test-play history needs the preview key. */
+export async function historyFor(gameId: string, playerId: string, stage: "live" | "preview", today = utcToday(), key?: string) {
+  if (stage === "preview") {
+    const [g] = await db.select({ previewKey: schema.games.previewKey }).from(schema.games).where(eq(schema.games.id, gameId));
+    if (!g || key !== g.previewKey) return null;
+  }
   const rows = await db
     .select(playCols)
     .from(schema.plays)

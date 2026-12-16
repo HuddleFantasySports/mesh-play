@@ -6,6 +6,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const body = z.object({
   playerId: z.string().regex(PLAYER_ID).optional(),
   stage: z.enum(["live", "preview"]).default("live"),
+  key: z.string().max(64).optional(),
   gameVersion: z.number().int().min(1).max(100_000).optional(),
   day: z.string().regex(DAY).optional(),
   score: z.number().int().min(0).max(1_000_000).optional(),
@@ -26,14 +27,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   return json({ ok }, { status: ok ? 200 : 404 });
 }
 
-// One player's history in this game: GET ?player=<id>&stage=live|preview&today=YYYY-MM-DD
+// One player's history in this game: GET ?player=<id>&stage=live|preview&today=YYYY-MM-DD (preview also needs &key=)
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const q = new URL(req.url).searchParams;
   const player = q.get("player") ?? "";
   if (!PLAYER_ID.test(player)) return json({ error: "bad request" }, { status: 400 });
   const today = DAY.test(q.get("today") ?? "") ? q.get("today")! : undefined;
-  return json(await historyFor(id, player, q.get("stage") === "preview" ? "preview" : "live", today));
+  const history = await historyFor(id, player, q.get("stage") === "preview" ? "preview" : "live", today, q.get("key") ?? undefined);
+  return history ? json(history) : json({ error: "Game not found" }, { status: 404 });
 }
 
 export const OPTIONS = preflight;

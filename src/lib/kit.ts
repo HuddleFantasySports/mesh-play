@@ -54,7 +54,7 @@ export const KIT_JS = `/* MESH Game Kit v1 (inlined into every game by the play 
   function dataSet(name) {
     if (!GAME.id) return Promise.reject(new Error("MESH data is only available when the game runs on MESH."));
     if (!dataCache[name]) {
-      dataCache[name] = getJSON("/api/games/" + GAME.id + "/data/" + encodeURIComponent(name) + "?stage=" + GAME.stage + (GAME.data && GAME.data[name] ? "&v=" + GAME.data[name] : "")).catch(function (e) {
+      dataCache[name] = getJSON("/api/games/" + GAME.id + "/data/" + encodeURIComponent(name) + "?stage=" + GAME.stage + (GAME.data && GAME.data[name] ? "&v=" + GAME.data[name] : "") + (GAME.key ? "&key=" + encodeURIComponent(GAME.key) : "")).catch(function (e) {
         delete dataCache[name];
         throw e;
       });

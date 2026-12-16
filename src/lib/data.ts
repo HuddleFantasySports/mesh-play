@@ -3,6 +3,7 @@ import { customAlphabet } from "nanoid";
 import { db, schema } from "./db";
 import { DATA_LIMITS, normalizeRows, releasedRows, reportData, type DataReport } from "./data-report";
 import { GameError } from "./errors";
+import { BATCH_WINDOW_MINUTES, planSave } from "./data-batch";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -31,7 +32,7 @@ export async function latestData(gameId: string): Promise<Record<string, DataMet
       id: schema.gameData.id, gameId: schema.gameData.gameId, name: schema.gameData.name, version: schema.gameData.version,
       description: schema.gameData.description, release: schema.gameData.release, keyField: schema.gameData.keyField,
       rowCount: schema.gameData.rowCount, bytes: schema.gameData.bytes, batchId: schema.gameData.batchId,
-      note: schema.gameData.note, createdAt: schema.gameData.createdAt,
+      note: schema.gameData.note, createdAt: schema.gameData.createdAt, updatedAt: schema.gameData.updatedAt,
     })
     .from(schema.gameData)
     .where(eq(schema.gameData.gameId, gameId))
@@ -59,58 +60,85 @@ export type SaveDataInput = {
   note?: string;
 };
 
+/** Whether a data version's newest batch arrived within the batch window (by the database's clock: times are stored without a time zone). */
+async function stillOpen(dataId: string) {
+  const [r] = await db
+    .select({ open: sql<boolean>`${schema.gameData.updatedAt} > now()::timestamp - make_interval(mins => ${BATCH_WINDOW_MINUTES})` })
+    .from(schema.gameData)
+    .where(eq(schema.gameData.id, dataId));
+  return !!r?.open;
+}
+
+/** Postgres refused a duplicate (game, name, version): another save got there first. */
+const isDuplicate = (e: unknown) => {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return err?.code === "23505" || err?.cause?.code === "23505";
+};
+
 /**
  * Saves rows into a data set as a new version (draft until the game is published).
  * "append" adds to the newest version. Rows sent in batches with one batchId build up a single version.
+ * The version players get is never changed in place, and a batch that arrives after its upload closed is refused.
+ * Saves that race each other are retried, so no batch overwrites another.
  */
-async function recentlyCreated(dataId: string) {
-  const [r] = await db
-    .select({ recent: sql<boolean>`${schema.gameData.createdAt} > now()::timestamp - interval '30 minutes'` })
-    .from(schema.gameData)
-    .where(eq(schema.gameData.id, dataId));
-  return !!r?.recent;
-}
-
 export async function saveData(ownerId: string, input: SaveDataInput) {
   const g = await ownerOf(ownerId, input.gameId);
   if (!NAME.test(input.name)) throw new GameError(`"${input.name}" can't be a data set name. Use lower case letters, numbers, - or _, starting with a letter (e.g. "puzzles").`);
-  const latest = await versionRow(g.id, input.name);
-  if (!latest) {
-    const count = Object.keys(await latestData(g.id)).length;
-    if (count >= DATA_LIMITS.maxSets) throw new GameError(`A game can have up to ${DATA_LIMITS.maxSets} data sets. Combine some, or reuse an existing one.`);
-  }
   const incoming = normalizeRows(input.rows);
-  // Batches of one upload build up one version while they keep arriving. The database's own clock decides,
-  // since created_at is stored without a time zone.
-  const sameBatch = !!(input.batchId && latest && latest.batchId === input.batchId && (await recentlyCreated(latest.id)));
   const mode = input.mode ?? "replace";
-  const rows = sameBatch || (mode === "append" && latest) ? [...(latest?.rows ?? []), ...incoming] : incoming;
-  const release = input.release ?? latest?.release ?? "all";
-  const report = reportData(rows, { release, keyField: input.keyField ?? latest?.keyField, today: utcToday() });
-  const blocking = report.issues.filter((i) => i.level === "fail");
-  if (blocking.length) throw new GameError(blocking.map((i) => i.text).join("\n"));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const latest = await versionRow(g.id, input.name);
+    if (!latest) {
+      const count = Object.keys(await latestData(g.id)).length;
+      if (count >= DATA_LIMITS.maxSets) throw new GameError(`A game can have up to ${DATA_LIMITS.maxSets} data sets. Combine some, or reuse an existing one.`);
+    }
+    const sameBatch = !!(input.batchId && latest && latest.batchId === input.batchId);
+    const plan = planSave(
+      latest && { version: latest.version, batchId: latest.batchId, recent: sameBatch && (await stillOpen(latest.id)), pinned: g.publishedData?.[input.name] === latest.version },
+      { mode, batchId: input.batchId },
+    );
+    if (plan.kind === "error") throw new GameError(plan.message);
+    const keep = plan.kind === "add" || plan.start === "keep";
+    const rows = keep ? [...(latest?.rows ?? []), ...incoming] : incoming;
+    const release = input.release ?? latest?.release ?? "all";
+    const report = reportData(rows, { release, keyField: input.keyField ?? latest?.keyField, today: utcToday() });
+    const blocking = report.issues.filter((i) => i.level === "fail");
+    if (blocking.length) throw new GameError(blocking.map((i) => i.text).join("\n"));
 
-  const fields = {
-    description: input.description ?? latest?.description ?? "",
-    release,
-    keyField: report.keyField,
-    rows,
-    rowCount: report.rows,
-    bytes: report.bytes,
-    batchId: input.batchId ?? null,
-    note: input.note ?? (sameBatch ? latest!.note : mode === "append" ? `added ${incoming.length} rows` : ""),
-  };
-  let version: number;
-  if (sameBatch) {
-    version = latest!.version;
-    await db.update(schema.gameData).set(fields).where(eq(schema.gameData.id, latest!.id));
-  } else {
-    version = (latest?.version ?? 0) + 1;
-    await db.insert(schema.gameData).values({ id: newId(), gameId: g.id, name: input.name, version, ...fields });
+    const fields = {
+      description: input.description ?? latest?.description ?? "",
+      release,
+      keyField: report.keyField,
+      rows,
+      rowCount: report.rows,
+      bytes: report.bytes,
+      batchId: input.batchId ?? null,
+      note: input.note ?? (sameBatch ? latest!.note : mode === "append" ? `added ${incoming.length} rows` : ""),
+    };
+    let version: number;
+    if (plan.kind === "add") {
+      version = latest!.version;
+      // Only if no other batch landed since we read it (every batch adds rows, so the count changes).
+      const done = await db
+        .update(schema.gameData)
+        .set({ ...fields, updatedAt: sql`now()` })
+        .where(and(eq(schema.gameData.id, latest!.id), eq(schema.gameData.rowCount, latest!.rowCount)))
+        .returning({ id: schema.gameData.id });
+      if (!done.length) continue;
+    } else {
+      version = (latest?.version ?? 0) + 1;
+      try {
+        await db.insert(schema.gameData).values({ id: newId(), gameId: g.id, name: input.name, version, ...fields });
+      } catch (e) {
+        if (isDuplicate(e)) continue;
+        throw e;
+      }
+    }
+    await db.update(schema.games).set({ updatedAt: new Date() }).where(eq(schema.games.id, g.id));
+    const live = g.status === "published" ? (g.publishedData?.[input.name] ?? null) : null;
+    return { gameId: g.id, name: input.name, version, live, added: incoming.length, release, report };
   }
-  await db.update(schema.games).set({ updatedAt: new Date() }).where(eq(schema.games.id, g.id));
-  const live = g.status === "published" ? (g.publishedData?.[input.name] ?? null) : null;
-  return { gameId: g.id, name: input.name, version, live, added: incoming.length, release, report };
+  throw new GameError("Other saves to this data set kept arriving at the same time. Send this batch again.");
 }
 
 /** One data set for the creator: its report and a page of rows. */
@@ -143,7 +171,7 @@ export async function dataSummary(gameId: string, publishedData: Record<string, 
     bytes: d.bytes,
     release: d.release,
     keyField: d.keyField,
-    updatedAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
   }));
 }
 

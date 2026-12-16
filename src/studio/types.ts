@@ -28,6 +28,8 @@ export type GameDetail = {
   plan: { pitch: string; howToPlay: string[]; cadence: "daily" | "unlimited"; datasets: { name: string; description: string }[] } | null;
   play: string;
   preview: string;
+  /** Secret key for the game's draft: test plays, draft code and draft data need it. */
+  previewKey: string;
   plays: number;
   changes: { codeChanged: boolean; dataChanges: { name: string; version: number; live: number | null; rows: number }[]; any: boolean };
   data: DataSetSummary[];

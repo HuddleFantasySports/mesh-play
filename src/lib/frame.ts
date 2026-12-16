@@ -3,7 +3,8 @@ import { KIT_JS } from "./kit";
 
 // The kit is inlined so a game never waits on (or fails to load) a second file.
 // data: for live games, the data set versions pinned at publish. They go in data URLs so a new publish is never served from an old cache.
-export type FrameConfig = { id: string | null; stage: "live" | "preview"; version: number | null; data?: Record<string, number> | null };
+// key: a draft's preview key, which the kit sends with preview data requests.
+export type FrameConfig = { id: string | null; stage: "live" | "preview"; version: number | null; data?: Record<string, number> | null; key?: string };
 /** A short key for a published game's code and data versions, used in its frame URL so each publish gets fresh caches. */
 export const releaseKey = (version: number, data: Record<string, number> | null) =>
   [version, ...Object.entries(data ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, v]) => `${name}.${v}`)].join("-");

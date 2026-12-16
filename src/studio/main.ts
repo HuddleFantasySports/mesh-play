@@ -232,7 +232,7 @@ function preview(g: GameDetail) {
       case "load": return reply(m.id, store.has(String(p.key)) ? store.get(String(p.key)) : null);
       case "history":
         // A game often asks right after it finishes: wait for that play to be saved so it counts.
-        saving.then(() => fetch(`${API}/api/games/${g.id}/play?player=${PREVIEW_PLAYER}&stage=preview&today=${localDay()}`)
+        saving.then(() => fetch(`${API}/api/games/${g.id}/play?player=${PREVIEW_PLAYER}&stage=preview&today=${localDay()}&key=${encodeURIComponent(g.previewKey)}`)
           .then((r) => (r.ok ? r.json() : null)).then((hist) => reply(m.id, hist)).catch(() => reply(m.id, null)));
         return;
       case "share": void copy(`${String(p.text ?? "")}\n${g.play}`.trim(), "Share text copied"); return;
@@ -241,7 +241,7 @@ function preview(g: GameDetail) {
         saving = fetch(`${API}/api/games/${g.id}/play`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ playerId: PREVIEW_PLAYER, stage: "preview", gameVersion: g.version, day: typeof p.day === "string" ? p.day : localDay(), score: Math.round(Number(p.score) || 0), maxScore: Math.round(Number(p.maxScore) || 0), summary: String(p.summary ?? "").slice(0, 280), durationMs: readyAt ? Date.now() - readyAt : undefined, detail: p.detail }),
+          body: JSON.stringify({ playerId: PREVIEW_PLAYER, stage: "preview", key: g.previewKey, gameVersion: g.version, day: typeof p.day === "string" ? p.day : localDay(), score: Math.round(Number(p.score) || 0), maxScore: Math.round(Number(p.maxScore) || 0), summary: String(p.summary ?? "").slice(0, 280), durationMs: readyAt ? Date.now() - readyAt : undefined, detail: p.detail }),
         }).then(() => undefined, () => undefined);
         return;
     }
@@ -253,7 +253,7 @@ function preview(g: GameDetail) {
     overlay.replaceChildren(stepsList([{ label: "Loading your game", state: "doing" }]));
     if (!overlay.isConnected) stage.append(overlay);
     try {
-      const res = await fetch(`${API}/api/games/${g.id}/source`, { cache: "no-store" });
+      const res = await fetch(`${API}/api/games/${g.id}/source?key=${encodeURIComponent(g.previewKey)}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       frame.srcdoc = await res.text();
       readyTimer = setTimeout(() => {

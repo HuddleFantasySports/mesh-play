@@ -5,7 +5,8 @@ import { localDay, playerId, type History } from "@/lib/player";
 type Msg = { mesh: 1; type: string; id?: string; payload: Record<string, unknown> };
 
 /** Hosts a sandboxed game and answers its kit calls (save, share, finish, history, haptic). */
-export function GameFrame(props: { gameId: string; version: number; src: string; title: string; shareUrl: string; stage: "live" | "preview" }) {
+// previewKey: for draft previews, the game's preview key (test plays are only accepted with it).
+export function GameFrame(props: { gameId: string; version: number; src: string; title: string; shareUrl: string; stage: "live" | "preview"; previewKey?: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const readyAt = useRef<number | null>(null);
   const saving = useRef<Promise<void>>(Promise.resolve());
@@ -18,7 +19,8 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
     const player = playerId();
     if (!player) return null;
     try {
-      const res = await fetch(`/api/games/${props.gameId}/play?player=${player}&stage=${props.stage}&today=${localDay()}`);
+      const key = props.previewKey ? `&key=${encodeURIComponent(props.previewKey)}` : "";
+      const res = await fetch(`/api/games/${props.gameId}/play?player=${player}&stage=${props.stage}&today=${localDay()}${key}`);
       if (!res.ok) return null;
       const h = (await res.json()) as History;
       setHistory(h);
@@ -26,7 +28,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
     } catch {
       return null;
     }
-  }, [props.gameId, props.stage]);
+  }, [props.gameId, props.stage, props.previewKey]);
 
   useEffect(() => {
     const storeKey = (k: string) => `mesh:${props.gameId}:${k}`;
@@ -74,6 +76,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
             body: JSON.stringify({
               playerId: playerId() ?? undefined,
               stage: props.stage,
+              key: props.previewKey,
               gameVersion: props.version,
               day: typeof p.day === "string" ? p.day : localDay(),
               score: Math.round(Number(p.score) || 0),
@@ -91,7 +94,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [props.gameId, props.shareUrl, props.stage, props.version, loadHistory]);
+  }, [props.gameId, props.shareUrl, props.stage, props.version, props.previewKey, loadHistory]);
 
   useEffect(() => {
     if (!toast) return;

@@ -7,9 +7,9 @@ import { GameStage } from "../../g/GameStage";
 
 export const metadata: Metadata = { title: "Preview · MESH", robots: { index: false } };
 
-export default async function PreviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const found = await loadPlayable({ id });
+export default async function PreviewPage({ params }: { params: Promise<{ key: string }> }) {
+  const { key } = await params;
+  const found = await loadPlayable({ previewKey: key });
   if (!found) notFound();
   const { game, version } = found;
   const state = game.status === "published" ? (game.publishedVersion === version ? "Live" : "Unpublished changes") : "Draft";
@@ -26,7 +26,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
         </div>
       }
     >
-      <GameFrame gameId={game.id} version={version} src={`/preview/${id}/frame`} title={game.title} shareUrl={`${APP_URL}/preview/${id}`} stage="preview" />
+      <GameFrame gameId={game.id} version={version} src={`/preview/${key}/frame`} title={game.title} shareUrl={`${APP_URL}/preview/${key}`} stage="preview" previewKey={key} />
     </GameStage>
   );
 }

@@ -11,6 +11,8 @@ export { GameError };
 
 export const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
 const slugSuffix = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 5);
+/** The secret in a game's preview link. */
+export const newPreviewKey = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 32);
 
 const slugify = (title: string) =>
   title
@@ -21,9 +23,10 @@ const slugify = (title: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40) || "game";
 
-export const gameUrls = (g: { id: string; slug: string }) => ({
+// The preview link carries the game's secret preview key, not its id: the id is public on every live game.
+export const gameUrls = (g: { id: string; slug: string; previewKey: string }) => ({
   play: `${APP_URL}/g/${g.slug}`,
-  preview: `${APP_URL}/preview/${g.id}`,
+  preview: `${APP_URL}/preview/${g.previewKey}`,
 });
 
 /** The MESH account a connection is signed in to, with a count of its games. */
@@ -65,8 +68,9 @@ export async function planGame(ownerId: string, input: { gameId?: string; title:
   await checkDailyLimit(ownerId);
   const gameId = newId();
   const slug = `${slugify(input.title)}-${slugSuffix()}`;
-  await db.insert(schema.games).values({ id: gameId, slug, ownerId, title: input.title, description: input.description, plan: input.plan, currentVersion: 0 });
-  return { id: gameId, slug, ...gameUrls({ id: gameId, slug }) };
+  const previewKey = newPreviewKey();
+  await db.insert(schema.games).values({ id: gameId, slug, ownerId, previewKey, title: input.title, description: input.description, plan: input.plan, currentVersion: 0 });
+  return { id: gameId, slug, ...gameUrls({ id: gameId, slug, previewKey }) };
 }
 
 async function runChecks(gameId: string | null, html: string, cadence?: GamePlan["cadence"]) {
@@ -87,9 +91,10 @@ export async function createGame(ownerId: string, input: { gameId?: string; titl
   await checkDailyLimit(ownerId);
   const gameId = newId();
   const slug = `${slugify(input.title)}-${slugSuffix()}`;
-  await db.insert(schema.games).values({ id: gameId, slug, ownerId, title: input.title, description: input.description ?? "" });
+  const previewKey = newPreviewKey();
+  await db.insert(schema.games).values({ id: gameId, slug, ownerId, previewKey, title: input.title, description: input.description ?? "" });
   await db.insert(schema.gameVersions).values({ id: newId(), gameId, version: 1, html: input.html, note: "first build" });
-  return { id: gameId, slug, title: input.title, version: 1, status: "draft" as const, checks, ...gameUrls({ id: gameId, slug }) };
+  return { id: gameId, slug, title: input.title, version: 1, status: "draft" as const, checks, ...gameUrls({ id: gameId, slug, previewKey }) };
 }
 
 export async function updateGame(ownerId: string, input: { gameId: string; html?: string; title?: string; description?: string; note?: string }) {
@@ -193,9 +198,15 @@ export async function restoreVersion(ownerId: string, gameId: string, version: n
   return updateGame(ownerId, { gameId: g.id, html: v.html, note: `restored version ${version}` });
 }
 
-/** HTML for the play page: the published version by slug, or the latest draft by id (preview). */
-export async function loadPlayable(by: { slug: string } | { id: string }) {
-  const where = "slug" in by ? eq(schema.games.slug, by.slug) : eq(schema.games.id, by.id);
+/**
+ * HTML for the play page: the published version by slug, or the latest draft (preview).
+ * Drafts need the game's secret preview key: by preview key alone (the preview link), or by id plus key (MESH Studio).
+ */
+export async function loadPlayable(by: { slug: string } | { previewKey: string } | { id: string; previewKey: string }) {
+  const where =
+    "slug" in by ? eq(schema.games.slug, by.slug)
+    : "id" in by ? and(eq(schema.games.id, by.id), eq(schema.games.previewKey, by.previewKey))
+    : eq(schema.games.previewKey, by.previewKey);
   const [g] = await db.select().from(schema.games).where(where);
   if (!g || g.status === "removed") return null;
   if ("slug" in by && g.status !== "published") return null;
