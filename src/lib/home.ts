@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { homeSections, type RankedGame } from "./rank";
+import { topCreators } from "./creators";
 
 /** Published games with how many different players they had this past week and today (UTC). */
 export async function rankedGames(): Promise<RankedGame[]> {
@@ -55,3 +56,6 @@ export const homeForPages = unstable_cache(
   ["home-sections-v1"],
   { revalidate: 60 },
 );
+
+/** Creators with a handle and live games, for the home page. Recomputed at most once a minute. */
+export const creatorsForPages = unstable_cache(() => topCreators(8), ["top-creators-v1"], { revalidate: 60 });

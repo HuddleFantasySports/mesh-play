@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { MCP_URL } from "@/lib/env";
 import { SiteFooter, SiteHeader } from "../SiteHeader";
 import { CopyButton } from "./CopyButton";
+import { StudioLink } from "./StudioLink";
 
 export const metadata = { title: "Build a game · MESH" };
 
@@ -16,7 +16,7 @@ export default function BuildPage() {
   return (
     <>
       <SiteHeader>
-        <Link href="/me" className="btn btn-white btn-sm">Your games</Link>
+        <StudioLink />
       </SiteHeader>
       <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 pt-4">
         <section className="grid items-center gap-10 rounded-[32px] bg-ink px-[clamp(22px,4vw,52px)] py-[clamp(28px,4vw,48px)] text-white md:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">

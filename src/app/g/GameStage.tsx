@@ -6,7 +6,7 @@ import { Logo } from "../SiteHeader";
  * The prototype's game screen: the game in a phone-sized card on its colour block. On a phone, the game fills the screen.
  * On wide screens an aside (result, share card, more games) sits beside it.
  */
-export function GameStage(props: { gameId: string; title: string; description?: string | null; label: string; banner?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
+export function GameStage(props: { gameId: string; title: string; description?: string | null; label: string; byline?: React.ReactNode; banner?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
   const c = coverColors(props.gameId);
   return (
     <div className="flex h-dvh flex-col bg-bg">
@@ -25,6 +25,7 @@ export function GameStage(props: { gameId: string; title: string; description?: 
             <div className="flex min-w-0 flex-col gap-1">
               <h1 className="d line-clamp-2 text-[clamp(30px,3.6vw,46px)]">{props.title}</h1>
               {props.description && <p className="line-clamp-1 text-sm font-medium opacity-85">{props.description}</p>}
+              {props.byline && <span className="text-sm lg:hidden">{props.byline}</span>}
             </div>
             <span className="pill shrink-0" style={{ background: "rgba(127,127,127,.22)", color: c.fg }}>{props.label}</span>
           </div>

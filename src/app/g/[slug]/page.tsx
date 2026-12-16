@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { loadPlayable } from "@/lib/games";
 import { homeForPages } from "@/lib/home";
+import { handlesFor } from "@/lib/creators";
+import Link from "next/link";
 import { APP_URL } from "@/lib/env";
 import { releaseKey } from "@/lib/frame";
 import { GameTile, playsLabel } from "../../GameTile";
@@ -54,7 +56,8 @@ export default async function PlayPage({ params, searchParams }: Props) {
   if (!found) notFound();
   const { game } = found;
   const c = challenge(await searchParams);
-  const sections = await homeForPages().catch(() => null);
+  const [sections, handles] = await Promise.all([homeForPages().catch(() => null), handlesFor([game.ownerId]).catch(() => new Map<string, string>())]);
+  const by = handles.get(game.ownerId);
   const listed = sections ? [...sections.lineup, ...sections.popular, ...sections.fresh] : [];
   const me = listed.find((g) => g.id === game.id);
   const more = [...new Map(listed.filter((g) => g.id !== game.id).map((g) => [g.id, g])).values()].slice(0, 3);
@@ -67,11 +70,15 @@ export default async function PlayPage({ params, searchParams }: Props) {
         title={game.title}
         description={game.description}
         label={playsLabel(game.plays)}
+        byline={by ? <Link href={`/u/${by}`} className="font-bold no-underline hover:underline" style={{ color: "inherit" }}>by @{by}</Link> : undefined}
         banner={c ? <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} /> : undefined}
         aside={
           <>
             <section className="card flex flex-col gap-3">
-              <span className="d text-[22px]">{game.title}</span>
+              <span className="flex flex-col gap-0.5">
+                <span className="d text-[22px]">{game.title}</span>
+                {by && <Link href={`/u/${by}`} className="text-sm font-bold no-underline hover:underline">by @{by}</Link>}
+              </span>
               {game.description && <p className="text-[15px] text-ink2">{game.description}</p>}
               <span className="flex flex-wrap gap-1.5">
                 {cadence && <span className="pill">{cadence === "daily" ? "New every day" : "Play any time"}</span>}

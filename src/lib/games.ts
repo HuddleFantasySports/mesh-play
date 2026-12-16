@@ -132,17 +132,41 @@ export async function publishTarget(ownerId: string, gameId: string) {
   return { title: g.title, status: g.status, currentVersion: g.currentVersion, publishedVersion: g.publishedVersion, changes: await pendingChanges(g), ...gameUrls(g) };
 }
 
-/** Puts the current code and the latest version of every data set live together. */
-export async function publishGame(ownerId: string, gameId: string) {
+/**
+ * Puts the current code and the latest version of every data set live together.
+ * With `expect` (what the creator was shown: code version and data set versions), nothing goes live if either changed since.
+ */
+export async function publishGame(ownerId: string, gameId: string, expect?: { version: number; data: Record<string, number> }) {
   const g = await ownedGame(ownerId, gameId);
   if (g.currentVersion === 0) throw new GameError("This game hasn't been built yet. Build it with create_game first.");
   const data = await latestData(g.id);
   const publishedData = Object.fromEntries(Object.values(data).map((d) => [d.name, d.version]));
+  if (expect && (expect.version !== g.currentVersion || !sameVersions(expect.data, publishedData))) {
+    throw new GameError("This game changed since you looked at it. Check what's new, then go live again.");
+  }
   await db
     .update(schema.games)
     .set({ status: "published", publishedVersion: g.currentVersion, publishedData, publishedAt: g.publishedAt ?? new Date(), updatedAt: new Date() })
     .where(eq(schema.games.id, g.id));
   return { id: g.id, slug: g.slug, title: g.title, version: g.currentVersion, data: publishedData, ...gameUrls(g) };
+}
+
+const sameVersions = (a: Record<string, number>, b: Record<string, number>) =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
+
+/**
+ * Deletes a game that isn't live: its code versions, data sets, plays and the game itself. Can't be undone.
+ * Live games must be taken offline first, so nobody loses a game mid-play by accident.
+ */
+export async function deleteGame(ownerId: string, gameId: string) {
+  const g = await ownedGame(ownerId, gameId);
+  if (g.status === "published") throw new GameError("Take this game offline before deleting it.");
+  // No transactions on Neon's HTTP driver: delete the game row last, so a failure part-way leaves it visible to try again.
+  await db.delete(schema.plays).where(eq(schema.plays.gameId, g.id));
+  await db.delete(schema.gameData).where(eq(schema.gameData.gameId, g.id));
+  await db.delete(schema.gameVersions).where(eq(schema.gameVersions.gameId, g.id));
+  await db.delete(schema.games).where(and(eq(schema.games.id, g.id), eq(schema.games.ownerId, ownerId)));
+  return { id: g.id, title: g.title };
 }
 
 /** Takes a game off its public link and out of the feed. Its code, data and plays are kept. */
@@ -153,7 +177,7 @@ export async function unpublishGame(ownerId: string, gameId: string) {
 }
 
 export async function listGames(ownerId: string) {
-  const rows = await db.select().from(schema.games).where(eq(schema.games.ownerId, ownerId)).orderBy(desc(schema.games.updatedAt)).limit(50);
+  const rows = await db.select().from(schema.games).where(eq(schema.games.ownerId, ownerId)).orderBy(desc(schema.games.updatedAt)).limit(200);
   const live = rows.filter((g) => g.status !== "removed");
   return Promise.all(
     live.map(async (g) => ({

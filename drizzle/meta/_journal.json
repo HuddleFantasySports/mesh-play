@@ -29,6 +29,13 @@
       "when": 1797454510068,
       "tag": "0003_play_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797455733677,
+      "tag": "0004_creator_profiles",
+      "breakpoints": true
     }
   ]
 }

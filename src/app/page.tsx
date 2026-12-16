@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { homeForPages } from "@/lib/home";
+import { creatorsForPages, homeForPages } from "@/lib/home";
 import { GameTile } from "./GameTile";
 import { LineupCard, StreakBox, TodayLabel, WeekCard } from "./home/Today";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
@@ -7,7 +7,10 @@ import { SiteFooter, SiteHeader } from "./SiteHeader";
 export const revalidate = 60;
 
 export default async function Home() {
-  const s = await homeForPages().catch(() => ({ lineup: [], popular: [], fresh: [] }));
+  const [s, creators] = await Promise.all([
+    homeForPages().catch(() => ({ lineup: [], popular: [], fresh: [] })),
+    creatorsForPages().catch(() => []),
+  ]);
   return (
     <>
       <SiteHeader />
@@ -56,6 +59,27 @@ export default async function Home() {
             </div>
             <ul className="grid grid-cols-2 gap-5 lg:grid-cols-4">
               {s.fresh.map((g) => <li key={g.id}><GameTile g={g} height={180} size={22} /></li>)}
+            </ul>
+          </section>
+        )}
+
+        {creators.length > 0 && (
+          <section aria-labelledby="creators">
+            <div className="mb-5 flex flex-col">
+              <h2 id="creators" className="d text-[clamp(26px,3vw,34px)]">Creators</h2>
+              <span className="text-ink2">The people making the games everyone is playing.</span>
+            </div>
+            <ul className="flex snap-x gap-4 overflow-x-auto pb-2">
+              {creators.map((c) => (
+                <li key={c.handle} className="w-[220px] shrink-0 snap-start">
+                  <Link href={`/u/${c.handle}`} className="card flex h-full flex-col gap-2 !p-5 no-underline">
+                    <span aria-hidden="true" className="d grid h-12 w-12 place-items-center rounded-full bg-lime text-xl uppercase">{c.handle[0]}</span>
+                    <b className="truncate">@{c.handle}</b>
+                    {c.bio && <span className="line-clamp-2 text-[13px] text-ink2">{c.bio}</span>}
+                    <span className="mt-auto text-[13px] font-bold">{c.games} {c.games === 1 ? "game" : "games"}{c.players > 0 ? ` · ${c.players.toLocaleString()} players this week` : ""}</span>
+                  </Link>
+                </li>
+              ))}
             </ul>
           </section>
         )}

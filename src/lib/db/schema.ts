@@ -112,3 +112,16 @@ export const plays = pgTable(
     index("plays_created_idx").on(t.createdAt),
   ],
 );
+
+// A creator's public identity. Optional: until a creator picks a handle, their games show no name.
+export const creatorProfiles = pgTable(
+  "creator_profiles",
+  {
+    userId: text("user_id").primaryKey(),
+    handle: text("handle").notNull(),
+    bio: text("bio").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creator_profiles_handle_idx").on(t.handle)],
+);

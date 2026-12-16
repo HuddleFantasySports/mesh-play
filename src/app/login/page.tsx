@@ -23,7 +23,9 @@ export default function LoginPage() {
     setBusy(false);
     if (res.error) return setError(res.error.message ?? "That didn't work. Check your email and password.");
     const data = res.data as { url?: string; redirect?: boolean } | null;
-    window.location.href = data?.url ?? "/build";
+    // Back to where they came from (only paths on this site), else the creator's studio.
+    const next = new URLSearchParams(window.location.search).get("next");
+    window.location.href = data?.url ?? (next && /^\/(?!\/)/.test(next) && !next.includes("\\") ? next : "/studio");
   }
 
   return (
@@ -32,7 +34,7 @@ export default function LoginPage() {
       <div className="card flex flex-col gap-5 !rounded-[28px] !p-7">
       <div className="flex flex-col gap-2">
         <h1 className="d text-[34px]">{mode === "in" ? "Sign in to MESH" : "Create your account"}</h1>
-        <p className="text-ink2">Sign in so your AI can build games in your MESH account.</p>
+        <p className="text-ink2">Sign in to build games with your AI and see how they’re doing.</p>
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {mode === "up" && (
