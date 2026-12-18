@@ -44,6 +44,8 @@ export type PlayerGame = {
   id: string;
   slug: string;
   title: string;
+  /** The game's cover as the creator set it (lib/cover.ts), or null for the default. */
+  cover?: unknown;
   played: number;
   best: number | null;
   average: number | null;

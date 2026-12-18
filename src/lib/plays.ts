@@ -73,7 +73,7 @@ export async function playerGames(playerId: string, today = utcToday()) {
   const ids = [...new Set(rows.map((r) => r.gameId))];
   if (!ids.length) return { games: [], overall: overallRecord([], today) };
   const games = await db
-    .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, status: schema.games.status })
+    .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, status: schema.games.status, cover: schema.games.cover })
     .from(schema.games)
     .where(inArray(schema.games.id, ids));
   const live = new Set(games.filter((g) => g.status === "published").map((g) => g.id));
@@ -84,7 +84,7 @@ export async function playerGames(playerId: string, today = utcToday()) {
       const h = playerHistory(rows.filter((r) => r.gameId === id), today);
       const t = h.plays.find((p) => p.day === today);
       return {
-        id: g.id, slug: g.slug, title: g.title, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null,
+        id: g.id, slug: g.slug, title: g.title, cover: g.cover ?? null, played: h.played, best: h.best, average: h.average, streak: h.streak, lastPlayed: h.plays[0]?.at ?? null,
         today: t ? { score: t.score, maxScore: t.maxScore, summary: t.summary } : null,
         days: [...new Set(h.plays.map((p) => p.day))].slice(0, 30),
         recent: h.plays.slice(0, 7),

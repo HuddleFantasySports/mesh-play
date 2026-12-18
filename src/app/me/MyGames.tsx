@@ -50,7 +50,7 @@ export function MyGames({ lineup }: { lineup: HomeGame[] }) {
               <li key={g.slug}>
                 <Link href={`/g/${g.slug}`} className="card flex flex-col gap-4 no-underline transition-transform duration-200 hover:-translate-y-[2px]">
                   <div className="flex items-center gap-3">
-                    <Cover id={g.id} title={g.title} mini className="h-[52px] w-[52px] shrink-0 rounded-[10px]" />
+                    <Cover id={g.id} title={g.title} cover={g.cover} mini className="h-[52px] w-[52px] shrink-0 rounded-[10px]" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="d truncate text-[22px]">{g.title}</span>
                       <span className="text-xs font-bold text-ink2">{g.today ? "Played today" : g.lastPlayed ? `Last played ${ago(g.lastPlayed)}` : ""}</span>
@@ -97,7 +97,7 @@ function LineupProgress({ lineup, rec }: { lineup: HomeGame[]; rec: PlayerRecord
           return (
             <li key={g.id}>
               <Link href={`/g/${g.slug}`} className="flex items-center gap-3 rounded-[16px] bg-surf p-2.5 pr-4 no-underline">
-                <Cover id={g.id} title={g.title} mini className="h-11 w-11 shrink-0 rounded-[9px]" />
+                <Cover id={g.id} title={g.title} cover={g.cover} mini className="h-11 w-11 shrink-0 rounded-[9px]" />
                 <span className="min-w-0 flex-1 truncate font-bold">{g.title}</span>
                 <span className={`pill shrink-0 ${played ? "bg-lime" : "!bg-ink text-onink"}`}>{played ? "Played" : "Play"}</span>
               </Link>
