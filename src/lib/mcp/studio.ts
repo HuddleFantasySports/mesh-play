@@ -4,6 +4,7 @@ import { db, schema } from "@/lib/db";
 import { APP_URL } from "@/lib/env";
 import { getAccount, gameUrls, ownedGame, pendingChanges } from "@/lib/games";
 import { dataSummary } from "@/lib/data";
+import { chosenDesign, designRounds } from "@/lib/design/designs";
 import { STUDIO_CSS, STUDIO_JS } from "@/lib/studio/bundle.generated";
 import type { GameDetail, StudioPayload } from "@/studio/types";
 
@@ -48,6 +49,7 @@ export async function gameDetail(ownerId: string, gameId: string): Promise<GameD
     plays: g.plays,
     changes: await pendingChanges(g),
     data: await dataSummary(g.id, g.publishedData, g.status === "published"),
+    design: { brief: g.designBrief ?? "", chosen: await chosenDesign(g.id, g.designId), rounds: await designRounds(g.id) },
     ...gameUrls(g),
   };
 }

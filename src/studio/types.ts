@@ -35,6 +35,32 @@ export type GameDetail = {
   plays: number;
   changes: { codeChanged: boolean; dataChanges: { name: string; version: number; live: number | null; rows: number }[]; any: boolean };
   data: DataSetSummary[];
+  /** The Design step: what the creator said about the look, the design they chose, and how many rounds there have been. */
+  design: { brief: string; chosen: { id: string; title: string; skill: string; skillName: string } | null; rounds: number };
+};
+
+/** One design of a round, without its screen (MESH Studio loads that from the design route). */
+export type DesignCard = {
+  id: string;
+  round: number;
+  slot: number;
+  skill: string;
+  skillName: string;
+  by: string;
+  title: string;
+  notes: string;
+  theme: string | null;
+  chosen: boolean;
+};
+export type DesignRound = {
+  round: number;
+  rounds: number;
+  brief: string;
+  designs: DesignCard[];
+  /** The design this round was made from, and what the creator asked to change, if anything. */
+  parent: DesignCard | null;
+  request: string | null;
+  chosen: DesignCard | null;
 };
 
 export type GameListItem = {
@@ -101,6 +127,7 @@ export type StudioPayload =
   | { view: "questions"; account: Account; intro: string | null; questions: Question[] }
   | { view: "home"; account: Account; games: GameListItem[] }
   | { view: "plan"; account: Account; game: GameDetail }
+  | { view: "designs"; account: Account; game: GameDetail; round: DesignRound | null }
   | { view: "game"; account: Account; game: GameDetail; checks?: Check[]; saved?: { version: number } }
   | { view: "data"; account: Account; game: GameDetail; saved: SavedData }
   | { view: "publish"; account: Account; game: GameDetail; effect: string }

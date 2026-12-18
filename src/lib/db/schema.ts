@@ -40,6 +40,10 @@ export const games = pgTable(
     // MESH is holding this game's payouts while it looks into its plays.
     payoutHoldAt: timestamp("payout_hold_at"),
     payoutHoldReason: text("payout_hold_reason"),
+    // The Design step: how the creator wants the game to look and feel, and the design they chose to build from.
+    designBrief: text("design_brief"),
+    designId: text("design_id"),
+    designChosenAt: timestamp("design_chosen_at"),
     plays: integer("plays").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -230,3 +234,28 @@ export const creatorAges = pgTable("creator_ages", {
   birthMonth: integer("birth_month").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+// The Design step: each round shows the creator three single-screen looks for their game, one per
+// design skill (lib/design). They pick one to build from, or ask for a new round based on one.
+export const DESIGN_SKILLS = ["frontend-design", "impeccable", "hallmark"] as const;
+export const gameDesigns = pgTable(
+  "game_designs",
+  {
+    id: text("id").primaryKey(),
+    gameId: text("game_id").notNull().references(() => games.id, { onDelete: "cascade" }),
+    round: integer("round").notNull(),
+    // Its place in the round (0 to 2), the order MESH Studio shows them in.
+    slot: integer("slot").notNull(),
+    skill: text("skill", { enum: DESIGN_SKILLS }).notNull(),
+    title: text("title").notNull(),
+    notes: text("notes").notNull().default(""),
+    html: text("html").notNull(),
+    // The Hallmark theme dealt for this round, if any.
+    theme: text("theme"),
+    // A round made from one design ("more like this" or "change this") names it, and what the creator asked for.
+    parentId: text("parent_id"),
+    request: text("request"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("game_designs_game_idx").on(t.gameId, t.round)],
+);

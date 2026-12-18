@@ -13,6 +13,9 @@ import { COVERS, PATTERNS } from "@/lib/cover";
 import { statsFor } from "@/lib/plays";
 import { searchPlayers, checkPlayer, roster } from "@/lib/sports/data";
 import { accountLabel, AFTER_PUBLISH, publishConfirmation } from "./publish";
+import { chooseDesign, designRound, getDesign, nextRoundInput, saveRound } from "@/lib/design/designs";
+import { designKit } from "@/lib/design/kit";
+import { DESIGN_LIMITS } from "@/lib/design/rules";
 import { gameDetail, openStudio, STUDIO_CSP, STUDIO_HTML, STUDIO_URI, studioPoll, studioResult, toStudio } from "./studio";
 
 const KIT_URL = `${APP_URL}/kit/v1.js`;
@@ -53,7 +56,9 @@ export function mcpHandlerFor(userId: string) {
   return createMcpHandler(
     (server) => {
       registerAppResource(server, "MESH Studio", STUDIO_URI, { description: "Plan, build, test, publish and track MESH games." }, async () => ({
-        contents: [{ uri: STUDIO_URI, mimeType: RESOURCE_MIME_TYPE, text: STUDIO_HTML, _meta: { ui: { csp: STUDIO_CSP, prefersBorder: false } } }],
+        // preferredDisplayMode: Claude opens MESH Studio in its side panel by itself (its own extension to MCP Apps).
+        // Full screen needs a click, which MESH Studio's Full screen button gives.
+        contents: [{ uri: STUDIO_URI, mimeType: RESOURCE_MIME_TYPE, text: STUDIO_HTML, _meta: { ui: { csp: STUDIO_CSP, prefersBorder: false, preferredDisplayMode: "fullscreen" } } }],
       }));
 
       server.registerPrompt(
@@ -137,11 +142,95 @@ export function mcpHandlerFor(userId: string) {
             const { cover, ...plan } = input;
             const g = await planGame(userId, plan);
             if (cover) await setCoverArt(userId, g.id, cover);
-            return toStudio(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust), then save its data with save_data and build it with create_game using this gameId.`, {
+            return toStudio(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust). Next is the Design step: MESH Studio asks them how it should look and feel; then get_design_kit and show_designs. Then save its data with save_data and build it with create_game using this gameId and the chosen design (get_design).`, {
               view: "plan",
               game: await gameDetail(userId, g.id),
             });
           }),
+      );
+
+      server.registerTool(
+        "get_design_kit",
+        {
+          title: "MESH Studio · Design guidance",
+          description:
+            "The Design step, after the plan and before building: read this before drawing designs for a game. Returns what to make (one phone screen of the game, three designs, one per design skill) " +
+            "and the guidance of the three design skills MESH uses (Frontend Design by Anthropic, Impeccable by Paul Bakaus, Hallmark by Together AI). Also shows the creator that the designs are on their way. " +
+            "brief: how the creator wants the game to look and feel, in their words. For a new round from one design, pass basedOn (its designId) and, if they asked for a change, change.",
+          inputSchema: z.object({
+            gameId: z.string(),
+            brief: z.string().max(600).optional().describe("How the game should look and feel, in the creator's words. Saved with the game; leave out to keep the one they gave before"),
+            basedOn: z.string().optional().describe("The designId to build the new round from (\"continue from this one\" or \"change this\")"),
+            change: z.string().max(600).optional().describe("With basedOn: what the creator wants changed, in their words"),
+          }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ gameId, brief, basedOn, change }) =>
+          studioRun(async () => {
+            const r = await nextRoundInput(userId, gameId, { brief, basedOn });
+            const kit = designKit({
+              title: r.game.title, plan: r.game.plan ?? null, brief: r.brief, round: r.round, usedThemes: r.usedThemes,
+              parent: r.parent ? { id: r.parent.id, title: r.parent.title, skill: r.parent.skill, notes: r.parent.notes, html: r.parent.html, theme: r.parent.theme } : null,
+              change: r.parent ? change?.trim() || null : null,
+            });
+            const what = !r.parent ? "Designing 3 looks" : change ? `Changing ${r.parent.title}` : `3 more like ${r.parent.title}`;
+            await toStudio(userId, "", {
+              view: "progress",
+              title: `${what} for ${r.game.title}`.slice(0, 60),
+              steps: [
+                { label: "Reading your look and feel", status: "done" },
+                { label: "Frontend Design look", status: "doing" },
+                { label: "Impeccable look", status: "todo" },
+                { label: "Hallmark look", status: "todo" },
+              ],
+              estimateSeconds: 150,
+            });
+            return text(kit.text);
+          }),
+      );
+
+      server.registerTool(
+        "show_designs",
+        {
+          title: "MESH Studio · Designs",
+          description:
+            "Show the creator a round of designs in MESH Studio: three single-screen looks for their game, one per design skill, from the guidance get_design_kit gave you. " +
+            "MESH Studio explains how choosing works and lets them pick one to build from, ask for three more based on one, or ask for changes to one. Their choice arrives as their next message. " +
+            `Each html is one complete self-contained HTML document under ${DESIGN_LIMITS.maxHtmlBytes / 1000} KB: inline CSS, Google Fonts only, no outside images.`,
+          inputSchema: z.object({
+            gameId: z.string(),
+            basedOn: z.string().optional().describe("The designId this round was made from, if any"),
+            change: z.string().max(600).optional().describe("With basedOn: the change the creator asked for"),
+            theme: z.string().max(40).optional().describe("The Hallmark theme get_design_kit dealt, if any"),
+            designs: z.array(z.object({
+              skill: z.enum(["frontend-design", "impeccable", "hallmark"]),
+              title: z.string().min(2).max(40).describe('Two or three plain words, e.g. "Ticket stub"'),
+              notes: z.string().min(10).max(240).describe("One plain sentence: how it looks and why it fits this game"),
+              html: z.string().min(50).max(DESIGN_LIMITS.maxHtmlBytes),
+            })).min(1).max(3),
+          }),
+        },
+        async (input) =>
+          studioRun(async () => {
+            const saved = await saveRound(userId, input);
+            return toStudio(
+              userId,
+              `Showing design round ${saved.round} in MESH Studio: ${saved.ids.map((d) => `"${d.title}" (${d.skill}, designId ${d.id})`).join(", ")}. ${SHORT} ` +
+                "Wait for the creator. They'll pick one to build from (then save the data and build with it: get_design gives you its screen), ask for three more based on one, or ask for changes to one (call get_design_kit with basedOn, and change if any).",
+              { view: "designs", game: await gameDetail(userId, input.gameId), round: await designRound(userId, input.gameId, saved.round) },
+            );
+          }),
+      );
+
+      server.registerTool(
+        "get_design",
+        {
+          title: "Get a game's design",
+          description: "The design the creator chose for a game (or another one by designId): its name, notes and screen HTML. Build the game to look like it: its palette, type, layout and feel, carried through every screen of the game.",
+          inputSchema: z.object({ gameId: z.string(), designId: z.string().optional() }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ gameId, designId }) => run(() => getDesign(userId, gameId, designId)),
       );
 
       server.registerTool(
@@ -209,7 +298,7 @@ export function mcpHandlerFor(userId: string) {
         {
           title: "MESH Studio · Build",
           description:
-            "Build a game: save its code as a private draft and show the creator a playable test in MESH Studio. Pass gameId to build a planned game (from plan_game). " +
+            "Build a game: save its code as a private draft and show the creator a playable test in MESH Studio. Pass gameId to build a planned game (from plan_game), and build it to look like the design the creator chose (get_design). " +
             "html must be one complete self-contained HTML document that follows the build guide. MESH runs its build checks on every save.",
           inputSchema: z.object({
             gameId: z.string().optional().describe("The planned game's id from plan_game"),
@@ -439,7 +528,9 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH Studio action",
           description: "Used by MESH Studio itself.",
           inputSchema: z.object({
-            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover"]),
+            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover", "designs", "choose"]),
+            round: z.number().int().min(1).optional(),
+            designId: z.string().max(40).optional(),
             pattern: z.enum(PATTERNS).optional(),
             palette: z.number().int().min(0).max(COVERS.length - 1).optional(),
             image: z.string().max(560_000).optional(),
@@ -479,6 +570,12 @@ export function mcpHandlerFor(userId: string) {
               case "restore": {
                 const saved = await restoreVersion(userId, gameId, a.version ?? 0);
                 return studioResult(userId, `Restored as version ${saved.version}.`, { view: "game", game: await gameDetail(userId, gameId), checks: saved.checks, saved: { version: saved.version } });
+              }
+              case "designs":
+                return studioResult(userId, "Designs opened.", { view: "designs", game: await gameDetail(userId, gameId), round: await designRound(userId, gameId, a.round) });
+              case "choose": {
+                const d = await chooseDesign(userId, gameId, a.designId ?? "");
+                return studioResult(userId, `Chose "${d.title}".`, { view: "designs", game: await gameDetail(userId, gameId), round: await designRound(userId, gameId, d.round) });
               }
               case "cover": {
                 if (a.image) await setCoverImage(userId, gameId, a.mime ?? "", a.image);

@@ -44,3 +44,4 @@ next-env.d.ts
 .env*
 !.env.example
 src/lib/studio/bundle.generated.ts
+src/lib/design/skills.generated.ts

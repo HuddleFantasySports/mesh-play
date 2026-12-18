@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --experimental-strip-types --test \"src/**/*.test.mjs\"",
-    "studio:build": "node scripts/build-studio.mjs",
+    "studio:build": "node scripts/build-studio.mjs && node scripts/build-design-skills.mjs",
     "pretypecheck": "npm run -s studio:build",
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",

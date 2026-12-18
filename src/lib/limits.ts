@@ -18,6 +18,7 @@ export const RATE_LIMITS = {
   saveCode: { limit: 300, windowSec: HOUR, message: "That's a lot of game updates in an hour. Wait a bit, then carry on." },
   saveData: { limit: 300, windowSec: HOUR, message: "That's a lot of data uploads in an hour. Wait a bit, then carry on." },
   coverImage: { limit: 30, windowSec: HOUR, message: "That's a lot of cover uploads in an hour. Wait a bit, or pick a colour and pattern." },
+  designRound: { limit: 60, windowSec: HOUR, message: "That's a lot of design rounds in an hour. Pick a favourite, or wait a bit and carry on." },
   publish: { limit: 60, windowSec: HOUR, message: "That's a lot of publishing in an hour. Wait a bit, then publish again." },
   // Players, by connection. Shared wifi (a school, a bar) puts many players behind one connection, so these are high.
   playIp: { limit: 600, windowSec: TEN_MIN, message: "Too many plays from here. Wait a few minutes." },

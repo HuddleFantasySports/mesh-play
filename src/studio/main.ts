@@ -1,7 +1,8 @@
 // MESH Studio: the MESH app inside the creator's AI chat. start_game opens it once and every later
 // MESH step (questions, plan, build, data, publishing, stats) shows up in that same window.
 import { App } from "@modelcontextprotocol/ext-apps";
-import type { DataRows, GameDetail, GameListItem, Progress, Question, SavedData, Stats, StudioPayload, Version } from "./types";
+import type { DataRows, DesignCard, DesignRound, GameDetail, GameListItem, Progress, Question, SavedData, Stats, StudioPayload, Version } from "./types";
+import { SCREEN } from "../lib/design/rules";
 import type { Check } from "../lib/checks";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
 import { COVERS, coverArtSvg, coverImageUrl, PATTERN_LABEL, PATTERNS, resolveCover, type Pattern } from "../lib/cover";
@@ -54,8 +55,8 @@ const shell = h("div", { class: "mesh" });
 const top = h("div", { class: "top" });
 const body = h("div", { class: "body" });
 // Where the creator is in making a game, shown under the header.
-type Stage = "Idea" | "Plan" | "Data" | "Build" | "Test" | "Live";
-const STAGES: Stage[] = ["Idea", "Plan", "Data", "Build", "Test", "Live"];
+type Stage = "Idea" | "Plan" | "Design" | "Data" | "Build" | "Test" | "Live";
+const STAGES: Stage[] = ["Idea", "Plan", "Design", "Data", "Build", "Test", "Live"];
 let stage: Stage = "Idea";
 const rail = h("ol", { class: "journey", "aria-label": "Steps" });
 rail.hidden = true;
@@ -73,7 +74,21 @@ function renderAllowTip() {
   allowTip.replaceChildren(h("span", { class: "i", "aria-hidden": "true" }, "!"), h("span", null, h("b", null, `${hostName} may ask you to allow MESH`), " in the chat. Choose ", h("b", null, "Always allow"), " and it won't ask again."));
 }
 renderAllowTip();
-shell.append(top, rail, allowTip, body);
+// MESH Studio has more room full screen. Chat apps only open it from a click, so offer one until the creator says no.
+const fsNudge = h("div", { class: "fsnudge", role: "note" });
+fsNudge.hidden = true;
+let fsDismissed = false;
+try { fsDismissed = localStorage.getItem("mesh-fs-nudge") === "no"; } catch { /* storage may be off */ }
+function renderFsNudge() {
+  fsNudge.hidden = fsDismissed || !fullscreenAvailable || displayMode === "fullscreen";
+  if (fsNudge.hidden) return;
+  fsNudge.replaceChildren(
+    h("span", { class: "grow" }, h("b", null, "MESH Studio works best full screen."), " More room to test your game and compare designs."),
+    btn("Open full screen", toggleFullscreen, "btn small primary"),
+    btn("×", () => { fsDismissed = true; try { localStorage.setItem("mesh-fs-nudge", "no"); } catch { /* fine */ } renderFsNudge(); fit(); }, "iconbtn", { "aria-label": "Don't show this again" }),
+  );
+}
+shell.append(top, rail, fsNudge, allowTip, body);
 root.append(shell);
 
 let accountLabel = "";
@@ -84,9 +99,10 @@ function renderTop() {
     h("div", { class: "wordmark" }, h("span", { class: "mark", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), h("b", null, "MESH"), h("span", { class: "pill" }, "Studio")),
     h("div", { class: "who", title: accountLabel }, accountLabel),
     fullscreenAvailable
-      ? btn(displayMode === "fullscreen" ? "↙" : "↗", toggleFullscreen, "iconbtn", { "aria-label": displayMode === "fullscreen" ? "Exit full screen" : "Open full screen" })
+      ? btn([h("span", { class: "fsicon", "aria-hidden": "true" }, displayMode === "fullscreen" ? "↙" : "↗"), displayMode === "fullscreen" ? "Exit full screen" : "Full screen"], toggleFullscreen, "fsbtn")
       : null,
   ));
+  renderFsNudge();
 }
 let workTimer: ReturnType<typeof setInterval> | undefined;
 function show(...children: Child[]) {
@@ -164,6 +180,7 @@ const WORK = {
   data: (title: string, said: string): Work => ({ stage: "Data", title: `Loading data for ${title}`, steps: ["Gathering rows", "Saving and checking every row"], estimate: 60, said }),
   fix: (title: string): Work => ({ stage: "Build", title: `Fixing ${title}`, steps: ["Finding the problem", "Writing the fix", "Running MESH build checks"], estimate: 75 }),
   plan: (title: string, said: string): Work => ({ stage: "Plan", title: `Changing the plan for ${title}`, steps: ["Reading your change", "Rewriting the plan"], estimate: 25, said }),
+  design: (title: string, said?: string): Work => ({ stage: "Design", title, steps: ["Reading your look and feel", "Frontend Design look", "Impeccable look", "Hallmark look"], estimate: 150, said }),
 };
 async function ask(text: string, work: Work = { stage, title: "Working on it", steps: ["Reading your message"], estimate: 30 }) {
   try {
@@ -467,9 +484,202 @@ function renderPlan(g: GameDetail) {
           got ? h("span", { class: "pill live" }, `${n(got.rows)} rows`) : btn("Upload", () => renderUpload(g, d.name), "btn small"));
       })) : null,
     h("div", { class: "actions" },
-      btn(g.built ? "Open game" : "Build it", () => (g.built ? studio({ action: "game", gameId: g.id }).catch((e) => failure(e.message)) : ask(`Build "${g.title}" from the plan.`, WORK.build(g.title))), "btn primary"),
+      g.built
+        ? btn("Open game", () => studio({ action: "game", gameId: g.id }).catch((e) => failure(e.message)), "btn primary")
+        : g.design.chosen
+          ? btn("Build it", () => ask(`Build "${g.title}" (gameId ${g.id}) from the plan, in the "${g.design.chosen!.title}" design I chose.`, WORK.build(g.title)), "btn primary")
+          : g.design.rounds
+            ? btn("See the designs", () => openDesigns(g), "btn primary")
+            : btn("Next: design the look", () => renderLookBrief(g), "btn primary"),
       btn("Change the plan", () => askBox("What should change in the plan?", "e.g. Make it weekly, add a hint after two wrong guesses", () => renderPlan(g), (t) => ask(`Change the plan for "${g.title}" (gameId ${g.id}): ${t}`, WORK.plan(g.title, t))))),
   );
+}
+
+// ---------- the Design step ----------
+// Before building, the creator says how the game should look and feel, and MESH makes three looks,
+// one per design skill. They pick one to build from, or go another round based on one.
+const LOOKS = [
+  "Old ballpark scoreboard",
+  "Late-night arcade",
+  "Clean like a stats sheet",
+  "Loud matchday poster",
+  "Vintage trading card",
+  "Newspaper box score",
+];
+
+function renderLookBrief(g: GameDetail, back: () => void = () => renderPlan(g)) {
+  stopPreview?.();
+  setStage("Design");
+  const box = h("textarea", { rows: 3, maxlength: 600, placeholder: "e.g. Like a 90s Sunday paper sports page, bold and a bit messy", "aria-label": "How it should look and feel" }) as HTMLTextAreaElement;
+  box.value = g.design.brief;
+  const go = btn("Design it", () => void send(), "btn primary", { disabled: !box.value.trim() });
+  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); });
+  async function send() {
+    const t = box.value.trim();
+    if (!t) return;
+    await ask(`Design the look for "${g.title}" (gameId ${g.id}). How it should look and feel: ${t}`, WORK.design(`Designing 3 looks for ${g.title}`, t));
+  }
+  show(
+    h("div", { class: "row" }, btn("← Back", back, "btn small")),
+    h("p", { class: "eyebrow" }, "Design"),
+    h("h1", null, "How should it look and feel?"),
+    h("p", { class: "muted" }, "Say it in your own words: a mood, a place, a decade, a thing it should remind players of. MESH makes three different looks for one screen of your game, each by a different design approach, and you pick."),
+    h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)),
+    h("div", { class: "stack" },
+      h("p", { class: "eyebrow" }, "Or start from a vibe"),
+      h("div", { class: "chips" }, LOOKS.map((t) => h("button", { type: "button", class: "chip", on: { click: () => { box.value = t; box.dispatchEvent(new Event("input")); box.focus(); } } }, t)))),
+    g.design.rounds
+      ? h("p", { class: "faint" }, "Your earlier designs are kept. ", btn("See them", () => openDesigns(g), "linkbtn"))
+      : null,
+  );
+  box.focus();
+}
+
+function openDesigns(g: GameDetail, round?: number) {
+  loading("Opening the designs");
+  studio({ action: "designs", gameId: g.id, round }).catch((e) => failure(String(e.message)));
+}
+
+// Design screens, fetched once per design and drawn at phone size, scaled to fit their card.
+const designHtml = new Map<string, Promise<string>>();
+function designFrame(g: GameDetail, d: DesignCard, label: string) {
+  const frame = h("iframe", { title: `${d.title}: ${label}`, sandbox: "allow-scripts", tabindex: "-1", width: String(SCREEN.width), height: String(SCREEN.height) }) as HTMLIFrameElement;
+  const veil = h("div", { class: "veil" }, h("div", { class: "shimmer", style: "position:absolute;inset:0" }));
+  const phone = h("div", { class: "phone" }, frame, veil);
+  const scale = () => {
+    const w = phone.clientWidth;
+    if (!w) return;
+    const k = w / SCREEN.width;
+    frame.style.transform = `scale(${k})`;
+    phone.style.height = `${Math.round(SCREEN.height * k)}px`;
+  };
+  new ResizeObserver(scale).observe(phone);
+  const url = `${API}/api/games/${g.id}/designs/${d.id}?key=${encodeURIComponent(g.previewKey)}`;
+  let html = designHtml.get(d.id);
+  if (!html) {
+    html = fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.text(); });
+    designHtml.set(d.id, html);
+    html.catch(() => designHtml.delete(d.id));
+  }
+  html.then((doc) => { frame.srcdoc = doc; frame.addEventListener("load", () => veil.remove(), { once: true }); })
+    .catch(() => veil.replaceChildren(h("div", { class: "stack", style: "align-items:center;justify-content:center;height:100%;text-align:center;padding:16px" }, h("p", { class: "faint" }, "Couldn't load this design."))));
+  return phone;
+}
+
+/** What each choice does, said plainly, since the creator does this round after round. */
+function howDesignsWork(round: number) {
+  return h("details", { class: "card how", open: round === 1 },
+    h("summary", { class: "row" }, h("b", { class: "grow" }, "How this works"), h("span", { class: "faint" }, round === 1 ? "" : "Pick, go again, or change one")),
+    h("div", { class: "stack", style: "margin-top:10px;gap:8px" },
+      h("p", { class: "muted" }, "MESH made three looks for one screen of your game, each by a different design approach. Under each one you can:"),
+      h("ul", { class: "howlist" },
+        h("li", null, h("b", null, "Go with this one."), " It becomes your game's look and MESH builds the game in it."),
+        h("li", null, h("b", null, "Continue from this one."), " Three new looks based on it, each taking it somewhere different."),
+        h("li", null, h("b", null, "I like it, but change…"), " Keep this look and say what to change. You get three versions of that change.")),
+      h("p", { class: "faint" }, "Go as many rounds as you like until one feels right. Every round is kept, so you can go back to an earlier one."),
+    ));
+}
+
+function renderDesigns(g: GameDetail, r: DesignRound | null) {
+  stopPreview?.();
+  if (!r) return renderLookBrief(g);
+  const built = g.built;
+  const choose = async (d: DesignCard) => {
+    try {
+      loading(`Choosing ${d.title}`);
+      await studio({ action: "choose", gameId: g.id, designId: d.id }, { render: false });
+      await ask(built
+        ? `I'm switching "${g.title}" (gameId ${g.id}) to the "${d.title}" design (designId ${d.id}). Update the game to look like it.`
+        : `I'm going with the "${d.title}" design (designId ${d.id}) for "${g.title}" (gameId ${g.id}). Carry on: save the data and build the game in this design.`,
+      built ? WORK.change(g.title, `Switch to the “${d.title}” design`) : WORK.build(g.title));
+    } catch (e) { failure((e as Error).message, () => renderDesigns(g, r)); }
+  };
+  const more = (d: DesignCard) => ask(`Make three new designs for "${g.title}" (gameId ${g.id}) based on "${d.title}" (designId ${d.id}).`, WORK.design(`3 more like ${d.title}`));
+  const change = (d: DesignCard) => renderDesignChange(g, r, d);
+  const larger = (d: DesignCard) => renderDesignLarge(g, r, d, { choose, more, change });
+  const heading = r.parent ? (r.request ? `Changes to ${r.parent.title}` : `More like ${r.parent.title}`) : "Pick a look";
+  show(
+    h("p", { class: "eyebrow" }, `Design · round ${r.round}${r.rounds > 1 ? ` of ${r.rounds}` : ""}`),
+    h("div", { class: "row wrap" }, h("h1", { class: "grow" }, heading), r.chosen ? h("span", { class: "pill live" }, `Chosen: ${r.chosen.title}`) : null),
+    r.request ? h("p", { class: "muted said" }, `“${r.request}”`) : r.round === 1 && r.brief ? h("p", { class: "muted said" }, `“${r.brief}”`) : null,
+    howDesignsWork(r.round),
+    h("div", { class: "designs" }, r.designs.map((d) => h("article", { class: `design${d.chosen ? " chosen" : ""}`, "aria-label": d.title },
+      h("button", { type: "button", class: "shot", "aria-label": `View ${d.title} larger`, on: { click: () => larger(d) } }, designFrame(g, d, d.skillName)),
+      h("div", { class: "meta" },
+        h("div", { class: "row" }, h("span", { class: "skill grow" }, `${d.skillName} · ${d.by}`), d.chosen ? h("span", { class: "pill live" }, "Chosen") : null),
+        h("h3", null, d.title),
+        h("p", { class: "faint" }, d.notes)),
+      h("div", { class: "choices" },
+        btn(d.chosen ? (built ? "Rebuild in this look" : "Build in this look") : "Go with this one", () => void choose(d), "btn primary"),
+        btn("Continue from this one", () => void more(d), "btn"),
+        btn("I like it, but change…", () => change(d), "btn")),
+    ))),
+    h("div", { class: "row wrap roundnav" },
+      r.round > 1 ? btn(`← Round ${r.round - 1}`, () => openDesigns(g, r.round - 1), "btn small") : null,
+      r.round < r.rounds ? btn(`Round ${r.round + 1} →`, () => openDesigns(g, r.round + 1), "btn small") : null,
+      h("span", { class: "grow" }),
+      btn("None of these: try a new direction", () => renderLookBrief(g, () => renderDesigns(g, r)), "btn small")),
+  );
+}
+
+type DesignActions = { choose: (d: DesignCard) => Promise<void>; more: (d: DesignCard) => Promise<void>; change: (d: DesignCard) => void };
+function renderDesignLarge(g: GameDetail, r: DesignRound, d: DesignCard, a: DesignActions) {
+  show(
+    h("div", { class: "row" }, btn("← All three", () => renderDesigns(g, r), "btn small"), h("span", { class: "grow" }), h("span", { class: "faint" }, `${d.skillName} · ${d.by}`)),
+    h("div", { class: "large" },
+      h("div", { class: "largeshot" }, designFrame(g, d, d.skillName)),
+      h("div", { class: "stack" },
+        h("h1", null, d.title),
+        h("p", { class: "muted" }, d.notes),
+        h("div", { class: "choices" },
+          btn(d.chosen ? "Build in this look" : "Go with this one", () => void a.choose(d), "btn primary"),
+          btn("Continue from this one", () => void a.more(d), "btn"),
+          btn("I like it, but change…", () => a.change(d), "btn")))),
+  );
+}
+
+function renderDesignChange(g: GameDetail, r: DesignRound, d: DesignCard) {
+  const box = h("textarea", { rows: 4, maxlength: 600, placeholder: "e.g. Keep the colours but make the answer buttons bigger, and lose the stripes at the top", "aria-label": `What to change in ${d.title}` }) as HTMLTextAreaElement;
+  const go = btn("Make 3 versions", () => void send(), "btn primary", { disabled: true });
+  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); });
+  async function send() {
+    const t = box.value.trim();
+    if (!t) return;
+    await ask(`Change the "${d.title}" design (designId ${d.id}) for "${g.title}" (gameId ${g.id}): ${t}`, WORK.design(`Changing ${d.title}`, t));
+  }
+  show(
+    h("div", { class: "row" }, btn("← Back", () => renderDesigns(g, r), "btn small")),
+    h("p", { class: "eyebrow" }, "Design"),
+    h("h1", null, `What should change in ${d.title}?`),
+    h("div", { class: "large" },
+      h("div", { class: "largeshot small" }, designFrame(g, d, d.skillName)),
+      h("div", { class: "stack" },
+        h("p", { class: "muted" }, "MESH keeps this look and changes only what you say. You get three versions of the change to pick from."),
+        h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)))),
+  );
+  box.focus();
+}
+
+/** The game's Design tab: the look it's built in, and a way back into the Design step. */
+function designTab(g: GameDetail) {
+  const c = g.design.chosen;
+  if (!c) return h("div", { class: "card stack" },
+    h("h3", null, g.design.rounds ? "No look chosen yet" : "No design yet"),
+    h("p", { class: "muted" }, g.design.rounds ? "Pick one of your designs and MESH builds the game in it." : "Describe how it should look and feel, and MESH makes three looks to choose from."),
+    h("div", { class: "actions" },
+      g.design.rounds ? btn("See the designs", () => openDesigns(g), "btn primary") : btn("Design the look", () => renderLookBrief(g, () => renderGame(g, { tab: "design" })), "btn primary")));
+  const card: DesignCard = { id: c.id, round: 0, slot: 0, skill: c.skill, skillName: c.skillName, by: "", title: c.title, notes: "", theme: null, chosen: true };
+  return h("div", { class: "large" },
+    h("div", { class: "largeshot small" }, designFrame(g, card, c.skillName)),
+    h("div", { class: "stack" },
+      h("p", { class: "eyebrow" }, "Your game's look"),
+      h("h2", null, c.title),
+      h("p", { class: "faint" }, `By ${c.skillName}.${g.design.brief ? ` You asked for “${g.design.brief}”.` : ""}`),
+      h("div", { class: "choices" },
+        btn("See all designs", () => openDesigns(g), "btn"),
+        btn("Try new looks", () => renderLookBrief(g, () => renderGame(g, { tab: "design" })), "btn"))));
 }
 
 // ---------- cover picker ----------
@@ -544,18 +754,19 @@ async function uploadCover(g: GameDetail, f: File, done: (g: GameDetail) => void
 }
 
 
-type Tab = "play" | "data" | "plays" | "versions";
+type Tab = "play" | "design" | "data" | "plays" | "versions";
 function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: Stats; versions?: Version[]; rows?: DataRows; saved?: boolean } = {}) {
   const tab = opts.tab ?? "play";
   const tabs = h("div", { class: "tabs", role: "tablist" },
-    ([["play", "Play"], ["data", `Data${g.data.length ? ` · ${g.data.length}` : ""}`], ["plays", "Stats"], ["versions", "Versions"]] as [Tab, string][]).map(([id, label]) =>
+    ([["play", "Play"], ["design", "Design"], ["data", `Data${g.data.length ? ` · ${g.data.length}` : ""}`], ["plays", "Stats"], ["versions", "Versions"]] as [Tab, string][]).map(([id, label]) =>
       h("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(id === tab), on: { click: () => switchTab(g, id) } }, label)));
   let content: Child;
   if (tab === "play") {
     content = g.built
       ? h("div", { class: "stack" }, preview(g), opts.checks ? checksReport(opts.checks) : null)
       : h("div", { class: "card stack" }, h("h3", null, "Not built yet"), h("p", { class: "muted" }, "Once the plan looks right, MESH Studio builds the game and you can test it here."), btn("Build it", () => ask(`Build "${g.title}" from the plan.`, WORK.build(g.title)), "btn primary"));
-  } else if (tab === "data") content = opts.rows ? rowsView(g, opts.rows) : dataList(g);
+  } else if (tab === "design") content = designTab(g);
+  else if (tab === "data") content = opts.rows ? rowsView(g, opts.rows) : dataList(g);
   else if (tab === "plays") content = opts.stats ? statsView(opts.stats) : h("div", { class: "shimmer", style: "height:200px" });
   else content = opts.versions ? versionsView(g, opts.versions) : h("div", { class: "shimmer", style: "height:200px" });
   if (tab !== "play") stopPreview?.();
@@ -829,7 +1040,7 @@ function render(p: StudioPayload) {
   if (p.view === "progress") {
     if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
     const t = p.title.toLowerCase();
-    setStage(p.rows || /data|load|row|puzzle|gather/.test(t) ? "Data" : /build|updat|fix|writ|code|check/.test(t) ? "Build" : /plan/.test(t) ? "Plan" : stage);
+    setStage(/design|look/.test(t) ? "Design" : p.rows || /data|load|row|puzzle|gather/.test(t) ? "Data" : /build|updat|fix|writ|code|check/.test(t) ? "Build" : /plan/.test(t) ? "Plan" : stage);
     return renderWorking(p);
   }
   lastShown = p;
@@ -842,6 +1053,7 @@ function render(p: StudioPayload) {
     case "questions": return renderQuestions(p.intro, p.questions);
     case "home": stopPreview?.(); return renderHome(p.games);
     case "plan": stopPreview?.(); return renderPlan(p.game);
+    case "designs": return renderDesigns(p.game, p.round);
     case "game": return renderGame(p.game, { checks: p.checks, saved: !!p.saved });
     case "data": stopPreview?.(); return renderSavedData(p.game, p.saved);
     case "publish": return renderPublish(p.game, p.effect);
@@ -856,12 +1068,13 @@ function stageFor(p: StudioPayload): Stage | null {
   switch (p.view) {
     case "start": case "questions": return "Idea";
     case "plan": return "Plan";
+    case "designs": return "Design";
     case "data": return "Data";
     case "publish": return "Test";
     case "published": return "Live";
     case "game": case "stats": case "rows": case "versions": {
       const g = p.game;
-      if (!g.built) return "Plan";
+      if (!g.built) return g.design.chosen ? "Data" : g.design.rounds ? "Design" : "Plan";
       return g.status === "published" && !g.changes.codeChanged && !g.changes.dataChanges.length ? "Live" : "Test";
     }
     default: return null;
