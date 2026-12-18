@@ -34,7 +34,7 @@ const dayNumber = (now: Date) => Math.floor(now.getTime() / DAY_MS);
  * daily game from the last two weeks, or rotates through the rest so other games get a turn.
  * Daily games come first; unlimited games fill in when there aren't three daily ones.
  */
-export function pickLineup(games: RankedGame[], now = new Date(), size = 3): RankedGame[] {
+export function pickLineup<G extends RankedGame>(games: G[], now = new Date(), size = 3): G[] {
   const daily = games.filter((g) => g.cadence === "daily").sort(byPopularity);
   const others = games.filter((g) => g.cadence !== "daily").sort(byPopularity);
   const lineup = daily.slice(0, size - 1);
@@ -51,7 +51,7 @@ export function pickLineup(games: RankedGame[], now = new Date(), size = 3): Ran
 }
 
 /** Everything the home page lists. Sections skip games already shown above them when there are enough to go round. */
-export function homeSections(games: RankedGame[], now = new Date()) {
+export function homeSections<G extends RankedGame>(games: G[], now = new Date()) {
   const lineup = pickLineup(games, now);
   const shown = new Set(lineup.map((g) => g.id));
   const roomToSkip = games.length > lineup.length + 3;
@@ -60,7 +60,7 @@ export function homeSections(games: RankedGame[], now = new Date()) {
   const fresh = games
     .filter((g) => isNew(g, now) && !shown.has(g.id))
     .sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0))
-    .slice(0, 4);
+    .slice(0, 12);
   return { lineup, popular, fresh };
 }
 

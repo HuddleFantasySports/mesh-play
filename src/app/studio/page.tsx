@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { coverColors } from "@/lib/cover";
+import { Cover } from "@/app/Cover";
 import { getProfile } from "@/lib/creators";
 import { requireCreator } from "@/lib/session";
 import { creatorOverview } from "@/lib/studio-web";
@@ -51,9 +51,9 @@ export default async function StudioHome({ searchParams }: { searchParams: Promi
           <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="This week">
             {[
               ["Plays", o.week.plays, "last 7 days", "bg-lime"],
-              ["Players", o.week.players, "last 7 days", "bg-white"],
+              ["Players", o.week.players, "last 7 days", "bg-card"],
               ["Live games", o.live, `${o.drafts} ${o.drafts === 1 ? "draft" : "drafts"}`, "bg-lilac"],
-              ["All-time plays", o.allTimePlays, "every live game", "bg-white"],
+              ["All-time plays", o.allTimePlays, "every live game", "bg-card"],
             ].map(([l, v, s, bg]) => (
               <div key={String(l)} className={`flex flex-col gap-1 rounded-[22px] p-5 ${bg}`}>
                 <b className="text-sm">{l}</b>
@@ -79,11 +79,10 @@ export default async function StudioHome({ searchParams }: { searchParams: Promi
             <h2 id="games" className="d text-[24px]">Games</h2>
             <ul className="card flex flex-col !p-2">
               {o.games.map((g) => {
-                const c = coverColors(g.id);
                 return (
                   <li key={g.id} className="border-t border-line first:border-t-0">
                     <Link href={`/studio/${g.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[16px] p-3 no-underline hover:bg-surf">
-                      <span aria-hidden="true" className="cover h-12 w-12 shrink-0 !rounded-[12px]" style={{ backgroundColor: c.bg }} />
+                      <Cover id={g.id} title={g.title} mini className="h-12 w-12 shrink-0 rounded-[9px]" />
                       <span className="flex min-w-[180px] flex-1 flex-col">
                         <b className="truncate">{g.title}</b>
                         <span className="truncate text-[13px] text-ink2">{g.description || (g.built ? `Version ${g.version}` : "Not built yet")}</span>

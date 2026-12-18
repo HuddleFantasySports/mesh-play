@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { coverColors } from "@/lib/cover";
+import { Cover } from "@/app/Cover";
 import type { HomeGame } from "@/lib/home";
 import type { PlayerRecord } from "@/lib/player";
 import { Streak } from "../home/Today";
@@ -46,12 +46,11 @@ export function MyGames({ lineup }: { lineup: HomeGame[] }) {
         <h2 id="every" className="d text-[clamp(24px,3vw,30px)]">Every game you’ve played</h2>
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {rec.games.map((g) => {
-            const c = coverColors(g.id);
             return (
               <li key={g.slug}>
                 <Link href={`/g/${g.slug}`} className="card flex flex-col gap-4 no-underline transition-transform duration-200 hover:-translate-y-[2px]">
                   <div className="flex items-center gap-3">
-                    <span aria-hidden="true" className="cover h-[52px] w-[52px] shrink-0 !rounded-[14px]" style={{ backgroundColor: c.bg }} />
+                    <Cover id={g.id} title={g.title} mini className="h-[52px] w-[52px] shrink-0 rounded-[10px]" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="d truncate text-[22px]">{g.title}</span>
                       <span className="text-xs font-bold text-ink2">{g.today ? "Played today" : g.lastPlayed ? `Last played ${ago(g.lastPlayed)}` : ""}</span>
@@ -94,14 +93,13 @@ function LineupProgress({ lineup, rec }: { lineup: HomeGame[]; rec: PlayerRecord
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {lineup.map((g) => {
-          const c = coverColors(g.id);
           const played = done.includes(g);
           return (
             <li key={g.id}>
               <Link href={`/g/${g.slug}`} className="flex items-center gap-3 rounded-[16px] bg-surf p-2.5 pr-4 no-underline">
-                <span aria-hidden="true" className="cover h-11 w-11 shrink-0 !rounded-[12px]" style={{ backgroundColor: c.bg }} />
+                <Cover id={g.id} title={g.title} mini className="h-11 w-11 shrink-0 rounded-[9px]" />
                 <span className="min-w-0 flex-1 truncate font-bold">{g.title}</span>
-                <span className={`pill shrink-0 ${played ? "bg-lime" : "!bg-ink text-white"}`}>{played ? "Played" : "Play"}</span>
+                <span className={`pill shrink-0 ${played ? "bg-lime" : "!bg-ink text-onink"}`}>{played ? "Played" : "Play"}</span>
               </Link>
             </li>
           );

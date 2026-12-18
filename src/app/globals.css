@@ -1,25 +1,62 @@
 @import "tailwindcss";
 
-/* MESH's design: the prototype's soft grey pages, white cards, ink pills, lime for go,
-   Archivo wide display type and Schibsted Grotesk body. */
+/* MESH's design: white and simple, a soft grey page, thin lines, tight corners, a little glass,
+   tall condensed Archivo for headlines, Geist for text, Geist Mono for numbers, lime for go.
+   Colours are variables so dark mode can swap them (html[data-theme="dark"], or the system
+   setting until the player picks). */
 @theme {
-  --color-bg: #edeff2;
+  --color-bg: #f5f5f7;
   --color-card: #ffffff;
-  --color-surf: #f4f5f7;
-  --color-line: #dde0e5;
-  --color-ink: #0e0f12;
-  --color-ink2: #5a5f69;
+  --color-surf: #ededf0;
+  --color-line: #e3e3e7;
+  --color-line2: #d2d2d7;
+  --color-ink: #1d1d1f;
+  --color-ink2: #5e5e63;
+  --color-onink: #ffffff;
+  --color-glass: rgb(245 245 247 / 0.78);
   --color-green: #087f45;
   --color-green2: #12a35c;
-  --color-cobalt: #3f5bff;
+  --color-cobalt: #1f4fff;
   --color-tang: #ff6b2c;
   --color-lilac: #b8a4ff;
   --color-sun: #ffd43b;
-  --color-lime: #ccf34a;
-  --color-red: #e5392f;
-  --font-display: var(--font-archivo), "Arial Black", sans-serif;
-  --font-sans: var(--font-schibsted), system-ui, -apple-system, "Segoe UI", sans-serif;
-  --radius-card: 22px;
+  --color-lime: #c6f432;
+  --color-red: #d92d20;
+  --font-display: var(--font-archivo), "Arial Narrow", "Arial Black", sans-serif;
+  --font-sans: var(--font-geist), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --radius-card: 14px;
+}
+
+@layer base {
+  :root[data-theme="dark"] {
+    --color-bg: #000000;
+    --color-card: #161618;
+    --color-surf: #232326;
+    --color-line: #2a2a2e;
+    --color-line2: #3a3a3f;
+    --color-ink: #f5f5f7;
+    --color-ink2: #a1a1a6;
+    --color-onink: #111113;
+    --color-glass: rgb(0 0 0 / 0.72);
+    --color-green: #3ccf7f;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --color-bg: #000000;
+      --color-card: #161618;
+      --color-surf: #232326;
+      --color-line: #2a2a2e;
+      --color-line2: #3a3a3f;
+      --color-ink: #f5f5f7;
+      --color-ink2: #a1a1a6;
+      --color-onink: #111113;
+      --color-glass: rgb(0 0 0 / 0.72);
+      --color-green: #3ccf7f;
+      color-scheme: dark;
+    }
+  }
 }
 
 html,
@@ -27,7 +64,7 @@ body {
   background: var(--color-bg);
   color: var(--color-ink);
 }
-body { font: 16px/1.5 var(--font-sans); }
+body { font: 16px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
 
 :focus-visible {
   outline: 3px solid var(--color-cobalt);
@@ -35,20 +72,28 @@ body { font: 16px/1.5 var(--font-sans); }
 }
 
 @layer components {
-  /* Display type: wide, heavy, tight. */
-  .d { font-family: var(--font-display); font-stretch: 125%; font-weight: 800; letter-spacing: -0.02em; line-height: 0.95; }
-  .card { background: var(--color-card); border-radius: var(--radius-card); padding: 22px 24px; }
-  .btn { height: 48px; padding: 0 22px; border-radius: 24px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; font-size: 15px; white-space: nowrap; background: var(--color-ink); color: #fff; cursor: pointer; }
+  /* Headlines: tall, condensed, heavy, upper case, like sports print. */
+  .d { font-family: var(--font-display); font-stretch: 72%; font-weight: 900; text-transform: uppercase; letter-spacing: -0.005em; line-height: 0.9; }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .card { background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-card); padding: 20px 22px; }
+  .btn { height: 44px; padding: 0 18px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 15px; white-space: nowrap; background: var(--color-ink); color: var(--color-onink); cursor: pointer; }
   .btn:active { transform: translateY(1px); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn-lime { background: var(--color-lime); color: var(--color-ink); }
-  .btn-white { background: #fff; color: var(--color-ink); }
+  .btn-lime { background: var(--color-lime); color: #0b0c0e; font-weight: 700; }
+  .btn-white { background: var(--color-card); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line2); }
   .btn-soft { background: var(--color-surf); color: var(--color-ink); }
-  .btn-sm { height: 40px; padding: 0 16px; font-size: 14px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px; font-weight: 700; font-size: 13px; white-space: nowrap; background: var(--color-surf); }
-  .field { height: 54px; border-radius: 14px; background: var(--color-surf); border: 0; padding: 0 16px; font-size: 17px; width: 100%; }
-  .eyebrow { font-weight: 700; font-size: 12px; color: var(--color-ink2); text-transform: uppercase; letter-spacing: 0.05em; }
-  /* Colour-block covers carry yard lines, like the prototype's. */
-  .cover { position: relative; overflow: hidden; border-radius: var(--radius-card); background-image: repeating-linear-gradient(90deg, transparent 0 86px, rgba(255, 255, 255, 0.14) 86px 91px); }
-  .cover-light { background-image: repeating-linear-gradient(90deg, transparent 0 86px, rgba(14, 15, 18, 0.07) 86px 91px); }
+  .btn-sm { height: 38px; padding: 0 14px; font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 7px; font-weight: 600; font-size: 12.5px; white-space: nowrap; background: var(--color-surf); }
+  .field { height: 50px; border-radius: 10px; background: var(--color-card); border: 1px solid var(--color-line2); padding: 0 14px; font-size: 17px; width: 100%; color: var(--color-ink); }
+  .eyebrow { font-family: var(--font-mono); font-weight: 500; font-size: 12.5px; color: var(--color-ink2); }
+  .glass { background: var(--color-glass); backdrop-filter: blur(20px) saturate(170%); -webkit-backdrop-filter: blur(20px) saturate(170%); }
+  /* Colour-block covers (the share card and MESH Studio still use these). */
+  .cover { position: relative; overflow: hidden; border-radius: var(--radius-card); }
+  .cover-light { }
+  /* Bright fills keep dark text in both themes. */
+  .bg-lime, .bg-sun, .bg-lilac, .btn-lime { color: #0b0c0e; }
+  /* Rows that scroll sideways, without a scrollbar taking space on phones. */
+  .rowscroll { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .rowscroll::-webkit-scrollbar { display: none; }
+  .rowscroll > * { scroll-snap-align: start; }
 }

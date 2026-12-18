@@ -65,11 +65,11 @@ export function BarChart(props: { title: string; bars: Bar[]; unit: string; heig
           {shown !== null && (
             <div
               role="status"
-              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[10px] bg-ink px-2.5 py-1.5 text-xs font-bold text-white shadow-[0_8px_20px_rgba(0,0,0,.2)]"
+              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[10px] bg-ink px-2.5 py-1.5 text-xs font-bold text-onink shadow-[0_8px_20px_rgba(0,0,0,.2)]"
               style={{ left: `${((shown + 0.5) / bars.length) * 100}%`, top: `calc(${100 - (bars[shown].value / top) * 100}% - 6px)` }}
             >
               {bars[shown].label} · {bars[shown].value.toLocaleString()} {unit}
-              {bars[shown].detail ? <span className="block font-semibold text-[#B9BDC6]">{bars[shown].detail}</span> : null}
+              {bars[shown].detail ? <span className="block font-semibold opacity-75">{bars[shown].detail}</span> : null}
             </div>
           )}
         </div>

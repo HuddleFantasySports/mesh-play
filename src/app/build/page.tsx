@@ -19,7 +19,7 @@ export default function BuildPage() {
         <StudioLink />
       </SiteHeader>
       <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 pt-4">
-        <section className="grid items-center gap-10 rounded-[32px] bg-ink px-[clamp(22px,4vw,52px)] py-[clamp(28px,4vw,48px)] text-white md:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
+        <section className="grid items-center gap-10 rounded-[16px] border border-line bg-[#111113] px-[clamp(22px,4vw,52px)] py-[clamp(28px,4vw,48px)] text-white md:grid-cols-[minmax(0,1fr)_minmax(0,440px)]">
           <div className="flex flex-col gap-5">
             <h1 className="d text-[clamp(42px,6.2vw,80px)]">Describe it.<br /><span className="text-lime">Your AI builds it.</span></h1>
             <p className="max-w-xl text-lg text-[#c6cad2]">Build in your own Claude chat, on desktop or your phone. Connect MESH once and MESH Studio opens right in the chat to plan, build, test and publish your game.</p>

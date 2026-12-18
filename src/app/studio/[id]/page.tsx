@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { coverColors } from "@/lib/cover";
+import { Cover } from "@/app/Cover";
 import { dataSummary } from "@/lib/data";
 import { GameError, gameUrls, listVersions, ownedGame, pendingChanges } from "@/lib/games";
 import { statsFor } from "@/lib/plays";
@@ -39,7 +39,6 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
     built ? listVersions(user.id, g.id) : Promise.resolve([]),
   ]);
   const urls = gameUrls(g);
-  const c = coverColors(g.id);
   const s = stats.last90Days;
   const latestData = Object.fromEntries(data.map((d) => [d.name, d.version]));
   return (
@@ -47,7 +46,7 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
       <Link href="/studio" className="self-start text-sm font-bold text-ink2 no-underline hover:text-ink">← All games</Link>
       {doneNote(done, g.title) && <p role="status" className="rounded-[16px] bg-[#e4f7d0] px-4 py-3 font-semibold text-[#1f4d00]">{doneNote(done, g.title)}</p>}
       <header className="flex flex-wrap items-center gap-4">
-        <span aria-hidden="true" className={`cover ${c.light ? "cover-light" : ""} h-20 w-20 shrink-0 !rounded-[20px]`} style={{ backgroundColor: c.bg }} />
+        <Cover id={g.id} title={g.title} mini className="h-20 w-20 shrink-0 rounded-[16px]" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="flex flex-wrap items-center gap-2"><StatusPill g={{ status: g.status, built, hasChanges: changes.any }} />{g.plan?.cadence && <span className="pill">{g.plan.cadence === "daily" ? "Daily" : "Play any time"}</span>}</span>
           <h1 className="d text-[clamp(32px,4.6vw,52px)]">{g.title}</h1>

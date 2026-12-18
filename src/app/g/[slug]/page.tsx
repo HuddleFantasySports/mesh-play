@@ -75,23 +75,23 @@ export default async function PlayPage({ params, searchParams }: Props) {
         aside={
           <>
             <section className="card flex flex-col gap-3">
-              <span className="flex flex-col gap-0.5">
-                <span className="d text-[22px]">{game.title}</span>
-                {by && <Link href={`/u/${by}`} className="text-sm font-bold no-underline hover:underline">by @{by}</Link>}
+              <span className="flex flex-col gap-1">
+                <span className="d text-[26px]">{game.title}</span>
+                {by && <Link href={`/u/${by}`} className="text-sm font-semibold text-ink2 no-underline hover:text-ink">by @{by}</Link>}
               </span>
               {game.description && <p className="text-[15px] text-ink2">{game.description}</p>}
-              <span className="flex flex-wrap gap-1.5">
-                {cadence && <span className="pill">{cadence === "daily" ? "New every day" : "Play any time"}</span>}
-                <span className="pill">{playsLabel(game.plays)}</span>
-                {me && me.playersToday > 0 && <span className="pill">{me.playersToday.toLocaleString()} playing today</span>}
+              <span className="eyebrow flex flex-wrap gap-x-3 gap-y-1">
+                {cadence && <span>{cadence === "daily" ? "New every day" : "Play any time"}</span>}
+                <span>{playsLabel(game.plays)}</span>
+                {me && me.playersToday > 0 && <span>{me.playersToday.toLocaleString()} playing today</span>}
               </span>
             </section>
             <ResultCard />
             {more.length > 0 && (
               <section className="flex flex-col gap-3">
-                <span className="d text-[19px]">Up next</span>
+                <span className="d text-[22px]">Up next</span>
                 <div className="grid grid-cols-3 gap-3">
-                  {more.map((g) => <GameTile key={g.id} g={{ ...g, title: g.title }} height={96} size={13} compact />)}
+                  {more.map((g) => <GameTile key={g.id} g={g} compact />)}
                 </div>
               </section>
             )}

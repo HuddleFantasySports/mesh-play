@@ -129,7 +129,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />
       {result && (
-        <div className="flex flex-col gap-2 border-t border-line bg-white px-4 py-3">
+        <div className="flex flex-col gap-2 border-t border-line bg-card px-4 py-3">
           {play && standingText(play.standing) && <p className="text-[13px] font-extrabold text-green">{standingText(play.standing)}</p>}
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => setSheet(true)} className="flex min-w-0 flex-1 items-center gap-4 text-left" aria-label="Your history in this game">
@@ -153,7 +153,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
       )}
       {sheet && history && <HistorySheet history={history} title={props.title} onClose={() => setSheet(false)} />}
       {toast && (
-        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-center text-sm font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,.25)]">
+        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-[12px] bg-ink px-4 py-3 text-center text-sm font-semibold text-onink shadow-[0_10px_30px_rgba(0,0,0,.25)]">
           {toast}
         </div>
       )}
@@ -186,7 +186,7 @@ export function ShareButton({ onToast, className = "btn btn-lime btn-sm shrink-0
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <span className="flex flex-col leading-none">
-      <span className="d text-2xl tabular-nums">{value}</span>
+      <span className="num text-2xl font-semibold">{value}</span>
       <span className="mt-1 text-xs font-bold text-ink2">{label}</span>
     </span>
   );
@@ -195,7 +195,7 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 function HistorySheet({ history, title, onClose }: { history: History; title: string; onClose: () => void }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={`Your history in ${title}`} className="absolute inset-0 z-10 flex flex-col justify-end bg-[rgba(14,15,18,.55)]" onClick={onClose}>
-      <div className="max-h-[85%] overflow-y-auto rounded-t-[28px] bg-white px-5 pb-8 pt-6" onClick={(e) => e.stopPropagation()}>
+      <div className="max-h-[85%] overflow-y-auto rounded-t-[20px] bg-card px-5 pb-8 pt-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center gap-3">
           <h2 className="d min-w-0 flex-1 truncate text-[28px]">Your history</h2>
           <button type="button" onClick={onClose} className="btn btn-soft btn-sm">Done</button>
@@ -207,8 +207,8 @@ function HistorySheet({ history, title, onClose }: { history: History; title: st
             ["Best streak", history.streak.best],
             ["Avg", history.average === null ? "–" : `${history.average}%`],
           ].map(([l, v], i) => (
-            <div key={l} className={`rounded-[18px] px-4 py-3 ${["bg-lime", "bg-surf", "bg-lilac", "bg-surf"][i]}`}>
-              <div className="d text-3xl tabular-nums">{v}</div>
+            <div key={l} className={`rounded-[12px] px-4 py-3 ${["bg-lime text-[#0b0c0e]", "bg-surf", "bg-lilac text-[#0b0c0e]", "bg-surf"][i]}`}>
+              <div className="num text-3xl font-semibold text-[#0b0c0e]">{v}</div>
               <div className="mt-1 text-[13px] font-bold">{l}</div>
             </div>
           ))}
@@ -218,7 +218,7 @@ function HistorySheet({ history, title, onClose }: { history: History; title: st
             <li key={p.at} className="flex items-center gap-3 border-t border-line py-2.5 text-sm first:border-t-0">
               <span className="w-24 shrink-0 tabular-nums text-ink2">{p.day}</span>
               <span className="min-w-0 flex-1 truncate">{p.summary?.split("\n")[0] || "Played"}</span>
-              <span className="d shrink-0 tabular-nums">{p.maxScore ? `${p.score}/${p.maxScore}` : p.score ?? ""}</span>
+              <span className="num shrink-0 font-semibold">{p.maxScore ? `${p.score}/${p.maxScore}` : p.score ?? ""}</span>
             </li>
           ))}
         </ul>

@@ -27,7 +27,7 @@ export type CardInput = {
 export async function renderCard(c: CardInput) {
   const col = coverColors(c.gameId);
   const ink = "#0E0F12";
-  const lines = col.fg === "#fff" ? "rgba(255,255,255,.14)" : "rgba(14,15,18,.07)";
+  const lines = col.light ? "rgba(14,15,18,.07)" : "rgba(255,255,255,.14)";
   const hasScore = typeof c.score === "number";
   const squares = resultSquares(c.line);
   // Emoji would make the renderer download artwork mid-request; titles are plain words anyway.
@@ -40,7 +40,7 @@ export async function renderCard(c: CardInput) {
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <div style={{ display: "flex", flexWrap: "wrap", width: 40, gap: 4 }}>
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} style={{ width: 18, height: 18, borderRadius: 5, background: i === 3 ? "#CCF34A" : col.fg === "#fff" || col.bg === ink ? "#fff" : ink, border: i === 3 ? `2px solid ${ink}` : "none" }} />
+              <div key={i} style={{ width: 18, height: 18, borderRadius: 5, background: i === 3 ? "#C6F432" : col.light ? ink : "#fff", border: i === 3 ? `2px solid ${ink}` : "none" }} />
             ))}
           </div>
           <div style={{ fontFamily: "Archivo", fontSize: 34, letterSpacing: -1 }}>MESH</div>

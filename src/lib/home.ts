@@ -3,16 +3,19 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { homeSections, type RankedGame } from "./rank";
 import { topCreators } from "./creators";
+import { inferSport, type Sport } from "./sport";
 
 /** Published games with how many different players they had this past week and today (UTC). */
-export async function rankedGames(): Promise<RankedGame[]> {
+export type ListedGame = RankedGame & { by: string | null; sport: Sport };
+
+export async function rankedGames(): Promise<ListedGame[]> {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   const weekStart = new Date(start.getTime() - 7 * 864e5);
   const { rows } = await db.execute<{
-    id: string; slug: string; title: string; description: string; plays: number; published_at: string | null; cadence: string | null; players_week: number; players_today: number;
+    id: string; slug: string; title: string; description: string; plays: number; published_at: string | null; cadence: string | null; pitch: string | null; handle: string | null; players_week: number; players_today: number;
   }>(sql`
-    select g.id, g.slug, g.title, g.description, g.plays, g.published_at, g.plan->>'cadence' as cadence,
+    select g.id, g.slug, g.title, g.description, g.plays, g.published_at, g.plan->>'cadence' as cadence, g.plan->>'pitch' as pitch, c.handle,
       coalesce(p.players_week, 0)::int as players_week, coalesce(p.players_today, 0)::int as players_today
     from games g
     left join (
@@ -23,6 +26,7 @@ export async function rankedGames(): Promise<RankedGame[]> {
       where stage = 'live' and created_at >= ${weekStart.toISOString()}
       group by game_id
     ) p on p.game_id = g.id
+    left join creator_profiles c on c.user_id = g.owner_id
     where g.status = 'published'
     order by g.published_at desc nulls last
     limit 500`);
@@ -36,6 +40,8 @@ export async function rankedGames(): Promise<RankedGame[]> {
     cadence: r.cadence === "daily" || r.cadence === "unlimited" ? r.cadence : null,
     playersWeek: Number(r.players_week),
     playersToday: Number(r.players_today),
+    by: r.handle,
+    sport: inferSport(r.title, r.description, r.pitch),
   }));
 }
 
@@ -43,9 +49,9 @@ export async function home() {
   return homeSections(await rankedGames());
 }
 
-export type HomeGame = Pick<RankedGame, "id" | "slug" | "title" | "description" | "plays" | "cadence" | "playersToday">;
+export type HomeGame = Pick<RankedGame, "id" | "slug" | "title" | "description" | "plays" | "cadence" | "playersToday"> & { by?: string | null; sport?: Sport };
 /** Only what pages send to the browser. */
-export const forPage = (g: RankedGame): HomeGame => ({ id: g.id, slug: g.slug, title: g.title, description: g.description, plays: g.plays, cadence: g.cadence, playersToday: g.playersToday });
+export const forPage = (g: ListedGame): HomeGame => ({ id: g.id, slug: g.slug, title: g.title, description: g.description, plays: g.plays, cadence: g.cadence, playersToday: g.playersToday, by: g.by, sport: g.sport });
 
 /** The home page's sections, as pages send them to the browser. Recomputed at most once a minute. */
 export const homeForPages = unstable_cache(
@@ -53,7 +59,7 @@ export const homeForPages = unstable_cache(
     const s = await home();
     return { lineup: s.lineup.map(forPage), popular: s.popular.map(forPage), fresh: s.fresh.map(forPage) };
   },
-  ["home-sections-v1"],
+  ["home-sections-v2"],
   { revalidate: 60 },
 );
 
