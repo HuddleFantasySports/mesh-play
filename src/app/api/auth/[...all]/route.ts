@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { clientIp, connectionHash } from "@/lib/moderation-keys";
 import { hit } from "@/lib/ratelimit";
 import type { LimitName } from "@/lib/limits";
+import { AGE_BLOCK_COOKIE, UNDER_AGE_MESSAGE } from "@/lib/age";
 
 const handler = toNextJsHandler(auth);
 
@@ -14,6 +15,10 @@ function tooMany(message: string, retryAfter: number) {
 // Slows down account spam and password guessing before better-auth sees the request.
 export async function POST(req: Request) {
   const path = new URL(req.url).pathname;
+  // Someone told on this device that they're too young can't make an account another way (email or Google).
+  if ((path.endsWith("/sign-up/email") || path.endsWith("/sign-in/social")) && req.headers.get("cookie")?.includes(`${AGE_BLOCK_COOKIE}=1`)) {
+    return Response.json({ message: UNDER_AGE_MESSAGE, code: "AGE_BLOCKED" }, { status: 403, headers: { "cache-control": "no-store" } });
+  }
   const ip = connectionHash(clientIp(req.headers));
   const checks: [LimitName, string][] = [];
   if (path.endsWith("/sign-up/email")) checks.push(["signUp", ip]);

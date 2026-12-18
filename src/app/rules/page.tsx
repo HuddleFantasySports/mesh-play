@@ -42,6 +42,11 @@ export default function RulesPage() {
         </section>
 
         <section className="card flex flex-col gap-3">
+          <h2 className="d text-[24px]">Who can make games</h2>
+          <p className="text-[15px] text-ink2">Anyone can play, no account needed. To make games you need to be 13 or older, and 18 or older to get paid for them. MESH asks every creator for their birth month and year once, and uses it only to check age.</p>
+        </section>
+
+        <section className="card flex flex-col gap-3">
           <h2 className="d text-[24px]">Reporting a game</h2>
           <p className="text-[15px] text-ink2">Every game has a <strong className="text-ink">Report</strong> button next to its name. MESH reviews every report, and the creator never sees who sent one. If several people report something serious, the game is hidden right away while MESH takes a look.</p>
         </section>

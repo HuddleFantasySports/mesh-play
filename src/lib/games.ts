@@ -7,6 +7,7 @@ import { checkGame, failures, type Check } from "./checks";
 import { latestData } from "./data";
 import { GameError } from "./errors";
 import { limitCreator } from "./ratelimit";
+import { requireAge } from "./ages";
 import { takenDownMessage } from "./moderation";
 
 export { GameError };
@@ -59,6 +60,7 @@ export async function ownedGame(ownerId: string, gameId: string) {
 }
 
 async function checkDailyLimit(ownerId: string) {
+  await requireAge(ownerId, APP_URL);
   const since = new Date(Date.now() - 864e5);
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })

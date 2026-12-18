@@ -222,3 +222,11 @@ export const rateLimits = pgTable(
   },
   (t) => [index("rate_limits_expires_idx").on(t.expiresAt)],
 );
+
+/** A creator's birth month and year, asked at sign-up (lib/age.ts). Only month and year, nothing more. */
+export const creatorAges = pgTable("creator_ages", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  birthYear: integer("birth_year").notNull(),
+  birthMonth: integer("birth_month").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});

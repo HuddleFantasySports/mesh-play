@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ageStatusAction } from "../age/actions";
 import { authClient } from "@/lib/auth-client";
 import { Logo } from "../SiteHeader";
 
@@ -8,6 +9,12 @@ export default function ConsentPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { data: session } = authClient.useSession();
+  // Creators answer the age question before connecting an AI app; it comes back here after.
+  useEffect(() => {
+    void ageStatusAction().then((s) => {
+      if (s === "missing") window.location.href = `/age?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+    });
+  }, []);
 
   // Games are saved under whoever signs in here, so make the account obvious and easy to change.
   async function switchAccount() {

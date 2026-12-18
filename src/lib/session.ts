@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { isAdmin, isBanned } from "./admin";
+import { hasAge } from "./ages";
 
 /** The signed-in MESH account, or null. Reads cookies, so pages that call it are rendered per request. */
 export async function currentUser() {
@@ -16,6 +17,8 @@ export async function currentUser() {
 export async function requireCreator(back: string) {
   const u = await currentUser();
   if (!u) redirect(`/login?next=${encodeURIComponent(back)}`);
+  // Every creator answers the age question once (Google sign-ups and older accounts get it here).
+  if (!(await hasAge(u.id))) redirect(`/age?next=${encodeURIComponent(back)}`);
   return u;
 }
 
