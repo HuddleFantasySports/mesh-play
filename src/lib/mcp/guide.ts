@@ -33,6 +33,8 @@ tool calls, JSON or HTML. Never paste game code or data into the chat.
    If the creator might want to supply their own file, add that as one of your ask_creator
    questions (options like "Gather it for me" / "I'll upload a file").
 4. Call plan_game with the title, pitch, how it plays, daily or unlimited, and the data sets.
+   Give it a starting cover too (a pattern and colour that suit the sport); the creator can
+   change it, or upload their own image, in MESH Studio.
    MESH Studio shows the plan; wait for the creator to agree or adjust (call plan_game again
    with the gameId to revise).
 5. Save the data with save_data (one call per data set; batches of up to ~500 rows with a

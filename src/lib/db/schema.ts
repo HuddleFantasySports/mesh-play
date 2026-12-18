@@ -24,6 +24,8 @@ export const games = pgTable(
     plan: jsonb("plan").$type<GamePlan>(),
     // Data set versions that went live with the last publish: { puzzles: 3, answers: 1 }.
     publishedData: jsonb("published_data").$type<Record<string, number>>(),
+    // The cover the creator picked in MESH Studio (see lib/cover.ts). Null: the cover picked from the id.
+    cover: jsonb("cover"),
     plays: integer("plays").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -133,5 +135,15 @@ export const studioFeed = pgTable("studio_feed", {
   windowId: text("window_id").notNull(),
   seq: integer("seq").notNull().default(0),
   payload: jsonb("payload").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// Cover images creators upload in MESH Studio: one per game, already resized to a small square
+// in the browser, checked again here and served from /cover/<gameId>.
+export const gameCovers = pgTable("game_covers", {
+  gameId: text("game_id").primaryKey().references(() => games.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  data: text("data").notNull(),
+  bytes: integer("bytes").notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

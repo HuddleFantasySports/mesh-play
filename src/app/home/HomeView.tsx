@@ -67,7 +67,7 @@ export function HomeView({ s, creators }: { s: Sections; creators: Creator[] }) 
               <div className="pt-2"><StreakBox /></div>
             </div>
             <Link href={`/g/${hero.slug}`} aria-label={`Play ${hero.title}`} className="hidden no-underline md:block md:justify-self-end md:w-full md:max-w-[440px]">
-              <Cover id={hero.id} title={hero.title} mini className="aspect-square w-full rounded-[16px]" />
+              <Cover id={hero.id} title={hero.title} cover={hero.cover} mini className="aspect-square w-full rounded-[16px]" />
             </Link>
           </section>
         )}

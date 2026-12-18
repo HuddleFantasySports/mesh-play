@@ -17,6 +17,8 @@ export default async function PreviewPage({ params }: { params: Promise<{ key: s
     <GameStage
       gameId={game.id}
       title={game.title}
+      cover={game.cover}
+      previewKey={key}
       description={game.description}
       label={`Preview · v${version}`}
       banner={

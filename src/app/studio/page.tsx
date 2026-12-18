@@ -82,7 +82,7 @@ export default async function StudioHome({ searchParams }: { searchParams: Promi
                 return (
                   <li key={g.id} className="border-t border-line first:border-t-0">
                     <Link href={`/studio/${g.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[16px] p-3 no-underline hover:bg-surf">
-                      <Cover id={g.id} title={g.title} mini className="h-12 w-12 shrink-0 rounded-[9px]" />
+                      <Cover id={g.id} title={g.title} cover={g.cover} previewKey={g.status === "published" ? undefined : g.preview.split("/preview/")[1]} mini className="h-12 w-12 shrink-0 rounded-[9px]" />
                       <span className="flex min-w-[180px] flex-1 flex-col">
                         <b className="truncate">{g.title}</b>
                         <span className="truncate text-[13px] text-ink2">{g.description || (g.built ? `Version ${g.version}` : "Not built yet")}</span>

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { coverColors } from "./cover";
+import { resolveCover } from "./cover";
 
 // Share cards and link previews: the game's colour block, its name and, after a round, the score.
 // 1200x630 so the same picture works as a link preview and as an image in the group chat.
@@ -16,6 +16,9 @@ const loadFonts = () =>
 export type CardInput = {
   gameId: string;
   title: string;
+  /** The game's stored cover, and its uploaded image as a data URL if it has one. */
+  cover?: unknown;
+  image?: string;
   /** A round's score; without one the card is the game's plain cover. */
   score?: number;
   maxScore?: number;
@@ -25,7 +28,7 @@ export type CardInput = {
 };
 
 export async function renderCard(c: CardInput) {
-  const col = coverColors(c.gameId);
+  const col = resolveCover(c.gameId, c.cover);
   const ink = "#0E0F12";
   const lines = col.light ? "rgba(14,15,18,.07)" : "rgba(255,255,255,.14)";
   const hasScore = typeof c.score === "number";
@@ -50,6 +53,10 @@ export async function renderCard(c: CardInput) {
             <div style={{ fontFamily: "Archivo", fontSize: titleSize, lineHeight: 0.95, letterSpacing: -2 }}>{title}</div>
             <div style={{ fontSize: 32, opacity: 0.85 }}>{hasScore ? "Can you beat it?" : "Play in seconds. No account needed."}</div>
           </div>
+          {!hasScore && c.image && (
+            // eslint-disable-next-line @next/next/no-img-element -- rendered to a picture, not a page
+            <img src={c.image} width={330} height={330} alt="" style={{ borderRadius: 28, boxShadow: "0 30px 80px rgba(0,0,0,.25)" }} />
+          )}
           {hasScore && (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 12, background: "#fff", color: ink, borderRadius: 40, padding: "36px 44px", minWidth: 380, boxShadow: "0 30px 80px rgba(0,0,0,.25)" }}>
               <div style={{ fontSize: 26, color: "#5A5F69" }}>Today’s score</div>

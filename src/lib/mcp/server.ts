@@ -8,6 +8,8 @@ import {
   createGame, getAccount, getGameSource, GameError, listGames, listVersions, planGame, publishGame, publishTarget, restoreVersion, unpublishGame, updateGame,
 } from "@/lib/games";
 import { getDataSet, saveData } from "@/lib/data";
+import { setCoverArt, setCoverImage } from "@/lib/covers";
+import { COVERS, PATTERNS } from "@/lib/cover";
 import { statsFor } from "@/lib/plays";
 import { searchPlayers, checkPlayer, roster } from "@/lib/sports/data";
 import { accountLabel, AFTER_PUBLISH, publishConfirmation } from "./publish";
@@ -126,11 +128,15 @@ export function mcpHandlerFor(userId: string) {
             title: z.string().min(2).max(60),
             description: z.string().max(200).describe("One line shown in the MESH feed and link previews"),
             plan: planSchema,
+            cover: z.object({ pattern: z.enum(PATTERNS), palette: z.number().int().min(0).max(COVERS.length - 1) }).optional()
+              .describe(`A starting cover the creator can change in MESH Studio. pattern: ${PATTERNS.join(", ")}. palette 0-${COVERS.length - 1}: ${COVERS.map((c, i) => `${i} ${c[0]}`).join(", ")}`),
           }),
                   },
         async (input) =>
           studioRun(async () => {
-            const g = await planGame(userId, input);
+            const { cover, ...plan } = input;
+            const g = await planGame(userId, plan);
+            if (cover) await setCoverArt(userId, g.id, cover);
             return toStudio(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust), then save its data with save_data and build it with create_game using this gameId.`, {
               view: "plan",
               game: await gameDetail(userId, g.id),
@@ -433,7 +439,11 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH Studio action",
           description: "Used by MESH Studio itself.",
           inputSchema: z.object({
-            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish"]),
+            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover"]),
+            pattern: z.enum(PATTERNS).optional(),
+            palette: z.number().int().min(0).max(COVERS.length - 1).optional(),
+            image: z.string().max(560_000).optional(),
+            mime: z.string().max(20).optional(),
             windowId: z.string().max(64).optional(),
             since: z.number().int().min(0).optional(),
             gameId: z.string().optional(),
@@ -469,6 +479,11 @@ export function mcpHandlerFor(userId: string) {
               case "restore": {
                 const saved = await restoreVersion(userId, gameId, a.version ?? 0);
                 return studioResult(userId, `Restored as version ${saved.version}.`, { view: "game", game: await gameDetail(userId, gameId), checks: saved.checks, saved: { version: saved.version } });
+              }
+              case "cover": {
+                if (a.image) await setCoverImage(userId, gameId, a.mime ?? "", a.image);
+                else await setCoverArt(userId, gameId, { pattern: a.pattern ?? "field", palette: a.palette ?? 0 });
+                return studioResult(userId, "Cover saved.", { view: "game", game: await gameDetail(userId, gameId) });
               }
               case "publish": {
                 const p = await publishGame(userId, gameId);

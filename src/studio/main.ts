@@ -4,7 +4,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import type { DataRows, GameDetail, GameListItem, Progress, Question, SavedData, Stats, StudioPayload, Version } from "./types";
 import type { Check } from "../lib/checks";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
-import { coverColors } from "../lib/cover";
+import { COVERS, coverArtSvg, coverImageUrl, PATTERN_LABEL, PATTERNS, resolveCover, type Pattern } from "../lib/cover";
 
 declare global {
   interface Window { MESH_STUDIO: { api: string } }
@@ -206,15 +206,28 @@ function statusPill(g: { status: string; publishedVersion: number | null; versio
   if (g.status === "published") return pending ? h("span", { class: "pill pending" }, "Live · changes waiting") : h("span", { class: "pill live" }, "Live");
   return h("span", { class: "pill draft" }, "Draft");
 }
-function coverStyle(id: string) {
-  const c = coverColors(id);
-  return { style: `background-color:${c.bg};color:${c.fg}`, light: c.light };
+/** The preview key a draft's cover image needs, from a game's detail or list item. */
+const keyOf = (g: { status: string; previewKey?: string; preview?: string }) =>
+  g.status === "published" ? undefined : g.previewKey ?? g.preview?.split("/preview/")[1];
+/** The drawn art or uploaded image of a cover, filling its box. Art markup comes from lib/cover only. */
+function coverArt(id: string, cover: unknown, key?: string, art?: { pattern: Pattern; palette: number }) {
+  const c = art ? resolveCover(id, { kind: "art", ...art }) : resolveCover(id, cover);
+  if (c.image) return h("img", { src: coverImageUrl(API, id, c.image, key), alt: "" });
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<svg aria-hidden="true" viewBox="0 0 220 220" preserveAspectRatio="xMidYMin slice">${coverArtSvg(c.pattern, c.fg, c.accent)}</svg>`;
+  return wrap.firstElementChild as Element;
 }
-function gameHeader(g: GameDetail, sub?: Child) {
-  const c = coverStyle(g.id);
-  return h("div", { class: `cover${c.light ? " lightbg" : ""}`, style: c.style },
+function thumb(g: { id: string; cover?: unknown; status: string; previewKey?: string; preview?: string }) {
+  const c = resolveCover(g.id, g.cover);
+  return h("span", { class: "thumb", style: `background:${c.bg}`, "aria-hidden": "true" }, coverArt(g.id, g.cover, keyOf(g)));
+}
+function gameHeader(g: GameDetail, sub?: Child, onCover?: () => void) {
+  const c = resolveCover(g.id, g.cover);
+  return h("div", { class: `cover${c.image ? " image" : ""}`, style: `background:${c.bg};color:${c.fg}` },
+    coverArt(g.id, g.cover, keyOf(g)),
     h("div", { class: "row wrap" }, statusPill(g, g.changes.any), g.built ? h("span", { class: "pill" }, `Version ${g.version}`) : null, sub ?? null),
-    h("h1", { style: "margin-top:34px" }, g.title),
+    onCover ? btn("Edit cover", onCover, "btn small edit") : null,
+    h("h1", { style: "margin-top:44px" }, g.title),
     g.description ? h("p", null, g.description) : null,
   );
 }
@@ -326,7 +339,7 @@ function renderHome(games: GameListItem[]) {
       ? h("div", { class: "card stack" }, h("h3", null, "Nothing here yet"), h("p", { class: "muted" }, "Describe a game idea in the chat and MESH Studio will plan it, build it, and let you test it before anyone else sees it."))
       : h("div", { class: "stack" }, games.map((g) =>
           h("button", { type: "button", class: "card button", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
-            h("span", { class: "thumb", style: coverStyle(g.id).style, "aria-hidden": "true" }),
+            thumb(g),
             h("div", { class: "grow stack", style: "gap:4px" },
               h("div", { class: "row" }, h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)),
               h("div", { class: "row faint" },
@@ -369,7 +382,7 @@ function renderStart(idea: string | null, games: GameListItem[]) {
     games.length ? h("div", { class: "stack" },
       h("p", { class: "eyebrow" }, "Or keep working on one of yours"),
       games.map((g) => h("button", { type: "button", class: "card button row", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
-        h("span", { class: "thumb", style: coverStyle(g.id).style, "aria-hidden": "true" }),
+        thumb(g),
         h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)))) : null,
   );
   box.focus();
@@ -418,7 +431,7 @@ function renderPlan(g: GameDetail) {
   const have = new Map(g.data.map((d) => [d.name, d]));
   show(
     h("p", { class: "eyebrow" }, "Game plan"),
-    gameHeader(g),
+    gameHeader(g, null, () => renderCoverPicker(g, (next) => renderPlan(next))),
     plan ? h("div", { class: "card stack" },
       h("p", null, plan.pitch),
       h("div", { class: "row wrap" }, h("span", { class: "pill" }, plan.cadence === "daily" ? "New puzzle every day" : "Play any time")),
@@ -438,6 +451,78 @@ function renderPlan(g: GameDetail) {
   );
 }
 
+// ---------- cover picker ----------
+/** Pick a cover: a colour and a sports pattern, or the creator's own image. Saves straight to the game. */
+function renderCoverPicker(g: GameDetail, done: (g: GameDetail) => void) {
+  stopPreview?.();
+  const start = resolveCover(g.id, g.cover);
+  let pattern: Pattern = start.pattern;
+  let palette = start.palette;
+  const preview = h("div", { class: "art" });
+  const swatches = h("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" });
+  const patterns = h("div", { class: "patterns", role: "radiogroup", "aria-label": "Pattern" });
+  const paint = () => {
+    const c = resolveCover(g.id, { kind: "art", pattern, palette });
+    preview.setAttribute("style", `background:${c.bg};color:${c.fg}`);
+    preview.replaceChildren(coverArt(g.id, null, undefined, { pattern, palette }), h("span", { class: "t" }, g.title));
+    swatches.replaceChildren(...COVERS.map(([bg], i) => h("button", { type: "button", class: "swatch", role: "radio", style: `background:${bg}`, "aria-checked": String(i === palette), "aria-label": `Colour ${i + 1}`, on: { click: () => { palette = i; paint(); } } })));
+    patterns.replaceChildren(...PATTERNS.map((p) => h("button", { type: "button", role: "radio", style: `background:${c.bg}`, "aria-checked": String(p === pattern), "aria-label": PATTERN_LABEL[p], title: PATTERN_LABEL[p], on: { click: () => { pattern = p; paint(); } } }, coverArt(g.id, null, undefined, { pattern: p, palette }))));
+  };
+  const save = btn("Use this cover", async () => {
+    save.setAttribute("disabled", "");
+    try {
+      const p = await studio({ action: "cover", gameId: g.id, pattern, palette }, { render: false });
+      if (p && "game" in p) { tellChat(`Changed the cover of "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); done(p.game); }
+    } catch (e) { failure((e as Error).message, () => renderCoverPicker(g, done)); }
+  }, "btn primary");
+  const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", class: "sr", id: "mesh-cover" }) as HTMLInputElement;
+  file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void uploadCover(g, f, done); });
+  paint();
+  show(
+    h("div", { class: "row" }, btn("← Back", () => done(g), "btn small")),
+    h("h1", null, "Cover"),
+    h("p", { class: "muted" }, "It shows on the MESH home page, your game's page and share cards."),
+    h("div", { class: "card coverpick" },
+      preview,
+      h("div", { class: "stack" },
+        h("p", { class: "eyebrow" }, "Colour"), swatches,
+        h("p", { class: "eyebrow" }, "Pattern"), patterns)),
+    h("div", { class: "actions" },
+      save,
+      btn("Shuffle", () => { palette = Math.floor(Math.random() * COVERS.length); pattern = PATTERNS[Math.floor(Math.random() * PATTERNS.length)]; paint(); }),
+      h("label", { class: "btn", for: "mesh-cover", style: "cursor:pointer" }, "Upload an image"), file),
+    h("p", { class: "faint" }, "Your own image: square works best. MESH crops it to a square and shrinks it. Only use images you have the right to use."),
+  );
+}
+
+/** Crops an image to a square, shrinks it and uploads it as the game's cover. */
+async function uploadCover(g: GameDetail, f: File, done: (g: GameDetail) => void) {
+  const steps = (s: [string, "doing" | "done" | "todo"][]) => show(h("p", { class: "eyebrow" }, "Cover"), h("h1", null, "Uploading"), h("div", { class: "card" }, stepsList(s.map(([label, state]) => ({ label, state })))));
+  steps([["Reading the image", "doing"], ["Making a square cover", "todo"], ["Saving to MESH", "todo"]]);
+  try {
+    if (f.size > 25_000_000) throw new Error("That image is too big. Pick one under 25 MB.");
+    const bmp = await createImageBitmap(f).catch(() => { throw new Error("MESH couldn't read that image. Try a PNG or JPEG."); });
+    steps([["Reading the image", "done"], ["Making a square cover", "doing"], ["Saving to MESH", "todo"]]);
+    const side = Math.min(bmp.width, bmp.height);
+    const out = Math.min(720, side);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = out;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out);
+    let data = "";
+    for (const q of [0.85, 0.75, 0.6, 0.45]) {
+      data = canvas.toDataURL("image/jpeg", q).split(",")[1] ?? "";
+      if (data.length * 0.75 < 380_000) break;
+    }
+    steps([["Reading the image", "done"], ["Making a square cover", "done", ], ["Saving to MESH", "doing"]]);
+    const p = await studio({ action: "cover", gameId: g.id, image: data, mime: "image/jpeg" }, { render: false });
+    if (p && "game" in p) { tellChat(`Uploaded a cover image for "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); done(p.game); }
+  } catch (e) {
+    failure((e as Error).message, () => renderCoverPicker(g, done));
+  }
+}
+
+
 type Tab = "play" | "data" | "plays" | "versions";
 function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: Stats; versions?: Version[]; rows?: DataRows; saved?: boolean } = {}) {
   const tab = opts.tab ?? "play";
@@ -453,7 +538,7 @@ function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: 
   else if (tab === "plays") content = opts.stats ? statsView(opts.stats) : h("div", { class: "shimmer", style: "height:200px" });
   else content = opts.versions ? versionsView(g, opts.versions) : h("div", { class: "shimmer", style: "height:200px" });
   if (tab !== "play") stopPreview?.();
-  show(gameHeader(g, opts.saved ? h("span", { class: "pill" }, "Saved just now") : null), tabs, content, publishBar(g));
+  show(gameHeader(g, opts.saved ? h("span", { class: "pill" }, "Saved just now") : null, () => renderCoverPicker(g, (next) => renderGame(next))), tabs, content, publishBar(g));
 }
 function switchTab(g: GameDetail, tab: Tab) {
   renderGame(g, { tab });
@@ -858,7 +943,11 @@ app.ontoolresult = (r) => {
 };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { lastActive = Date.now(); schedulePoll(300); } });
 app.ontoolcancelled = () => failure("Stopped before MESH finished.");
-app.onhostcontextchanged = (ctx) => { if (ctx.displayMode) setDisplayMode(ctx.displayMode); };
+app.onhostcontextchanged = (ctx) => { if (ctx.displayMode) setDisplayMode(ctx.displayMode); if (ctx.theme) setTheme(ctx.theme); };
+/** Light or dark, following the chat app. */
+function setTheme(theme?: string) {
+  document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
+}
 app.onteardown = async () => { stopPreview?.(); return {}; };
 
 loading("Opening MESH Studio");
@@ -867,6 +956,7 @@ app.connect().then(() => {
   connected = true;
   fit();
   const host = app.getHostVersion()?.name ?? "";
+  setTheme(app.getHostContext()?.theme);
   hostName = /claude/i.test(host) ? "Claude" : /chatgpt|openai/i.test(host) ? "ChatGPT" : "Your chat app";
   renderAllowTip();
   const ctx = app.getHostContext();

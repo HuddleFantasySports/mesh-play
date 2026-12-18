@@ -6,7 +6,7 @@ import { Logo } from "../SiteHeader";
  * The game screen. On a phone the game fills the screen under a slim bar. On wider screens the game
  * sits in a phone-sized card under its name, with an aside (result, share card, more games) beside it.
  */
-export function GameStage(props: { gameId: string; title: string; description?: string | null; label: string; byline?: React.ReactNode; banner?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
+export function GameStage(props: { gameId: string; title: string; cover?: unknown; previewKey?: string; description?: string | null; label: string; byline?: React.ReactNode; banner?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex h-dvh flex-col bg-bg">
       {props.banner}
@@ -17,7 +17,7 @@ export function GameStage(props: { gameId: string; title: string; description?: 
       <main className="flex min-h-0 flex-1 gap-6 sm:px-6 sm:py-5">
         <section aria-label={props.title} className="flex min-h-0 min-w-0 flex-1 flex-col items-center">
           <div className="mb-4 hidden w-full max-w-[430px] items-center gap-3 sm:flex">
-            <Cover id={props.gameId} title={props.title} mini className="h-12 w-12 shrink-0 rounded-[10px]" />
+            <Cover id={props.gameId} title={props.title} cover={props.cover} previewKey={props.previewKey} mini className="h-12 w-12 shrink-0 rounded-[10px]" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <h1 className="d line-clamp-1 text-[clamp(30px,3.2vw,40px)]">{props.title}</h1>
               <span className="eyebrow flex flex-wrap gap-x-3">

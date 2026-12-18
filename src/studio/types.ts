@@ -25,6 +25,8 @@ export type GameDetail = {
   built: boolean;
   version: number;
   publishedVersion: number | null;
+  /** The cover picked in MESH Studio (lib/cover.ts CoverSpec), or null for the default. */
+  cover: unknown;
   plan: { pitch: string; howToPlay: string[]; cadence: "daily" | "unlimited"; datasets: { name: string; description: string }[] } | null;
   play: string;
   preview: string;
@@ -49,6 +51,7 @@ export type GameListItem = {
   updatedAt: string;
   play: string;
   preview: string;
+  cover?: unknown;
 };
 
 export type Stats = {

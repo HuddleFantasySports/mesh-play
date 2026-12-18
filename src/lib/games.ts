@@ -189,6 +189,7 @@ export async function listGames(ownerId: string) {
       version: g.currentVersion,
       publishedVersion: g.publishedVersion,
       cadence: g.plan?.cadence ?? null,
+      cover: g.cover ?? null,
       plays: g.plays,
       unpublishedChanges: g.status === "published" ? (await pendingChanges(g)).any : false,
       updatedAt: g.updatedAt.toISOString(),
@@ -253,8 +254,8 @@ export async function feed(limit = 30) {
 /** The public facts about a live game, for share cards and link previews (no code, no data). */
 export async function liveGameInfo(slug: string) {
   const [g] = await db
-    .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, description: schema.games.description, plays: schema.games.plays, plan: schema.games.plan })
+    .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, description: schema.games.description, plays: schema.games.plays, plan: schema.games.plan, cover: schema.games.cover })
     .from(schema.games)
     .where(and(eq(schema.games.slug, slug), eq(schema.games.status, "published")));
-  return g ? { id: g.id, slug: g.slug, title: g.title, description: g.description, plays: g.plays, cadence: g.plan?.cadence ?? null } : null;
+  return g ? { id: g.id, slug: g.slug, title: g.title, description: g.description, plays: g.plays, cadence: g.plan?.cadence ?? null, cover: g.cover ?? null } : null;
 }

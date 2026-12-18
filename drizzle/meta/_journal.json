@@ -43,6 +43,13 @@
       "when": 1797620433251,
       "tag": "0005_studio_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797624051493,
+      "tag": "0006_covers",
+      "breakpoints": true
     }
   ]
 }

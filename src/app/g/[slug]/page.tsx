@@ -68,6 +68,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
       <GameStage
         gameId={game.id}
         title={game.title}
+        cover={game.cover}
         description={game.description}
         label={playsLabel(game.plays)}
         byline={by ? <Link href={`/u/${by}`} className="font-bold no-underline hover:underline" style={{ color: "inherit" }}>by @{by}</Link> : undefined}
