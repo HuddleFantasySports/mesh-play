@@ -66,7 +66,14 @@ function setStage(next: Stage | null) {
   const at = STAGES.indexOf(next);
   rail.replaceChildren(...STAGES.map((x, i) => h("li", { class: i < at ? "done" : i === at ? "now" : "", "aria-current": i === at ? "step" : undefined }, x)));
 }
-shell.append(top, rail, body);
+// A standing reminder: the chat app asks the creator to allow MESH steps, outside this window.
+let hostName = "Claude";
+const allowTip = h("p", { class: "allow", role: "note" });
+function renderAllowTip() {
+  allowTip.replaceChildren(h("span", { class: "i", "aria-hidden": "true" }, "!"), h("span", null, h("b", null, `${hostName} may ask you to allow MESH`), " in the chat. Choose ", h("b", null, "Always allow"), " and it won't ask again."));
+}
+renderAllowTip();
+shell.append(top, rail, allowTip, body);
 root.append(shell);
 
 let accountLabel = "";
@@ -814,8 +821,11 @@ function renderWorking(p: Progress) {
   const bar = progressBar(0);
   const left = h("span", { class: "grow" });
   const time = h("span", { class: "num faint" });
+  const nudge = h("p", { class: "nudge", role: "status" }, h("b", null, "Nothing moving?"), ` Check the chat: ${hostName} may be waiting for you to tap Allow.`);
+  nudge.hidden = true;
   const tick = () => {
     const t = (Date.now() - workStart) / 1000;
+    nudge.hidden = t < 10 || !!p.rows || p.steps.some((x) => x.status === "done");
     const frac = p.rows ? p.rows.done / Math.max(1, p.rows.total) : Math.min(0.95, Math.max(stepFrac, 1 - Math.exp((-1.2 * t) / est)));
     bar.set(frac);
     time.textContent = clock(t);
@@ -830,6 +840,7 @@ function renderWorking(p: Progress) {
       bar.el,
       h("div", { class: "row" }, left, time),
       stepsList(p.steps.map((x) => ({ label: x.label, state: x.status, meta: x.detail })))),
+    nudge,
     h("p", { class: "faint" }, "You can leave this open. It updates by itself when the next step is ready."),
     back ? h("div", { class: "actions" }, btn("Back", () => render(back), "btn small")) : null,
   );
@@ -855,6 +866,9 @@ renderTop();
 app.connect().then(() => {
   connected = true;
   fit();
+  const host = app.getHostVersion()?.name ?? "";
+  hostName = /claude/i.test(host) ? "Claude" : /chatgpt|openai/i.test(host) ? "ChatGPT" : "Your chat app";
+  renderAllowTip();
   const ctx = app.getHostContext();
   fullscreenAvailable = !!ctx?.availableDisplayModes?.includes("fullscreen");
   if (ctx?.displayMode) setDisplayMode(ctx.displayMode);
