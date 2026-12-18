@@ -200,3 +200,14 @@ export const adminActions = pgTable(
   },
   (t) => [index("admin_actions_created_idx").on(t.createdAt), index("admin_actions_game_idx").on(t.gameId), index("admin_actions_user_idx").on(t.userId)],
 );
+
+/** Counters for rate limits (lib/ratelimit.ts): one row per rule, person and window, cleared after the window ends. */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (t) => [index("rate_limits_expires_idx").on(t.expiresAt)],
+);

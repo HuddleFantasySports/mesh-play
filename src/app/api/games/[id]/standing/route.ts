@@ -1,5 +1,7 @@
 import { PLAYER_ID, standing } from "@/lib/plays";
-import { json, preflight } from "@/lib/cors";
+import { CORS, json, preflight } from "@/lib/cors";
+import { clientIp, connectionHash } from "@/lib/moderation-keys";
+import { limitResponse } from "@/lib/ratelimit";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -11,6 +13,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const score = Number(q.get("score"));
   const player = q.get("player") ?? undefined;
   if (!DAY.test(day) || !Number.isInteger(score) || score < 0 || (player && !PLAYER_ID.test(player))) return json({ error: "bad request" }, { status: 400 });
+  const limited = await limitResponse("readIp", connectionHash(clientIp(req.headers)), CORS);
+  if (limited) return limited;
   return json(await standing(id, day, score, player), { cache: "public, max-age=30" });
 }
 

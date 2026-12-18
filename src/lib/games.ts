@@ -6,6 +6,7 @@ import { APP_URL, LIMITS } from "./env";
 import { checkGame, failures, type Check } from "./checks";
 import { latestData } from "./data";
 import { GameError } from "./errors";
+import { limitCreator } from "./ratelimit";
 import { takenDownMessage } from "./moderation";
 
 export { GameError };
@@ -95,6 +96,7 @@ export async function createGame(ownerId: string, input: { gameId?: string; titl
     const g = await ownedGame(ownerId, input.gameId);
     return updateGame(ownerId, { gameId: g.id, html: input.html, title: input.title, description: input.description, note: g.currentVersion ? "" : "first build" });
   }
+  await limitCreator("saveCode", ownerId);
   const checks = await runChecks(null, input.html);
   await checkDailyLimit(ownerId);
   const gameId = newId();
@@ -110,6 +112,7 @@ export async function updateGame(ownerId: string, input: { gameId: string; html?
   let version = g.currentVersion;
   let checks: Check[] | undefined;
   if (input.html) {
+    await limitCreator("saveCode", ownerId);
     checks = await runChecks(g.id, input.html, g.plan?.cadence);
     version += 1;
     await db.insert(schema.gameVersions).values({ id: newId(), gameId: g.id, version, html: input.html, note: input.note ?? "" });
@@ -137,6 +140,7 @@ export async function pendingChanges(g: typeof schema.games.$inferSelect) {
 export async function publishTarget(ownerId: string, gameId: string) {
   const g = await ownedGame(ownerId, gameId);
   if (g.currentVersion === 0) throw new GameError("This game hasn't been built yet. Build it with create_game first.");
+  await limitCreator("publish", ownerId);
   return { title: g.title, status: g.status, currentVersion: g.currentVersion, publishedVersion: g.publishedVersion, changes: await pendingChanges(g), ...gameUrls(g) };
 }
 

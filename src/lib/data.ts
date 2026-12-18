@@ -1,3 +1,4 @@
+import { limitCreator } from "./ratelimit";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { db, schema } from "./db";
@@ -85,6 +86,7 @@ const isDuplicate = (e: unknown) => {
  */
 export async function saveData(ownerId: string, input: SaveDataInput) {
   const g = await ownerOf(ownerId, input.gameId);
+  await limitCreator("saveData", ownerId);
   if (!NAME.test(input.name)) throw new GameError(`"${input.name}" can't be a data set name. Use lower case letters, numbers, - or _, starting with a letter (e.g. "puzzles").`);
   const incoming = normalizeRows(input.rows);
   const mode = input.mode ?? "replace";

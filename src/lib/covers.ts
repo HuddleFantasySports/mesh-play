@@ -1,3 +1,4 @@
+import { limitCreator } from "./ratelimit";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { GameError } from "./errors";
@@ -23,6 +24,7 @@ export async function setCoverArt(ownerId: string, gameId: string, art: { patter
 export async function setCoverImage(ownerId: string, gameId: string, mime: string, base64: string) {
   const g = await ownedGame(ownerId, gameId);
   if (g.coverUploadsBlocked) throw new GameError("MESH turned off cover uploads for this game. Pick a colour and pattern instead.");
+  await limitCreator("coverImage", ownerId);
   const buf = checkCoverImage(mime, base64, (m) => { throw new GameError(m); });
   const prev = parseCover(g.cover);
   const cover: CoverSpec = { kind: "image", v: Math.max((prev?.kind === "image" ? prev.v : 0) + 1, Math.floor(Date.now() / 1000)), palette: prev?.palette ?? 0 };
