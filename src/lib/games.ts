@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { db, schema } from "./db";
 import type { GamePlan } from "./db/schema";
@@ -6,6 +6,7 @@ import { APP_URL, LIMITS } from "./env";
 import { checkGame, failures, type Check } from "./checks";
 import { latestData } from "./data";
 import { GameError } from "./errors";
+import { takenDownMessage } from "./moderation";
 
 export { GameError };
 
@@ -43,9 +44,16 @@ export async function getAccount(userId: string) {
   return { name: u.name, email: u.email, drafts: counts?.drafts ?? 0, published: counts?.published ?? 0 };
 }
 
+/** One of the creator's games, including one MESH took down (null if it isn't theirs). For showing, not changing. */
+export async function ownGameAnyState(ownerId: string, gameId: string) {
+  const [g] = await db.select().from(schema.games).where(and(eq(schema.games.id, gameId), eq(schema.games.ownerId, ownerId)));
+  return g ?? null;
+}
+
 export async function ownedGame(ownerId: string, gameId: string) {
   const [g] = await db.select().from(schema.games).where(and(eq(schema.games.id, gameId), eq(schema.games.ownerId, ownerId)));
-  if (!g || g.status === "removed") throw new GameError("No game with that id belongs to you.");
+  if (!g) throw new GameError("No game with that id belongs to you.");
+  if (g.status === "removed") throw new GameError(takenDownMessage(g));
   return g;
 }
 
@@ -147,7 +155,8 @@ export async function publishGame(ownerId: string, gameId: string, expect?: { ve
   await db
     .update(schema.games)
     .set({ status: "published", publishedVersion: g.currentVersion, publishedData, publishedAt: g.publishedAt ?? new Date(), updatedAt: new Date() })
-    .where(eq(schema.games.id, g.id));
+    // Never over a takedown that landed after ownedGame read the game.
+    .where(and(eq(schema.games.id, g.id), ne(schema.games.status, "removed")));
   return { id: g.id, slug: g.slug, title: g.title, version: g.currentVersion, data: publishedData, ...gameUrls(g) };
 }
 
@@ -172,15 +181,15 @@ export async function deleteGame(ownerId: string, gameId: string) {
 /** Takes a game off its public link and out of the feed. Its code, data and plays are kept. */
 export async function unpublishGame(ownerId: string, gameId: string) {
   const g = await ownedGame(ownerId, gameId);
-  await db.update(schema.games).set({ status: "draft", updatedAt: new Date() }).where(eq(schema.games.id, g.id));
+  await db.update(schema.games).set({ status: "draft", updatedAt: new Date() }).where(and(eq(schema.games.id, g.id), ne(schema.games.status, "removed")));
   return { id: g.id, title: g.title, status: "draft" as const };
 }
 
 export async function listGames(ownerId: string) {
   const rows = await db.select().from(schema.games).where(eq(schema.games.ownerId, ownerId)).orderBy(desc(schema.games.updatedAt)).limit(200);
-  const live = rows.filter((g) => g.status !== "removed");
+  // Taken-down games stay in the list, with MESH's reason, so creators know what happened.
   return Promise.all(
-    live.map(async (g) => ({
+    rows.map(async (g) => ({
       id: g.id,
       title: g.title,
       description: g.description,
@@ -190,6 +199,7 @@ export async function listGames(ownerId: string) {
       publishedVersion: g.publishedVersion,
       cadence: g.plan?.cadence ?? null,
       cover: g.cover ?? null,
+      removedReason: g.status === "removed" ? g.removedReason ?? "" : null,
       plays: g.plays,
       unpublishedChanges: g.status === "published" ? (await pendingChanges(g)).any : false,
       updatedAt: g.updatedAt.toISOString(),

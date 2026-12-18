@@ -49,6 +49,8 @@ export async function handlesFor(userIds: string[]): Promise<Map<string, string>
 export async function creatorPage(handle: string) {
   const [p] = await db.select().from(schema.creatorProfiles).where(eq(schema.creatorProfiles.handle, handle.toLowerCase()));
   if (!p) return null;
+  const [banned] = await db.select({ userId: schema.accountBans.userId }).from(schema.accountBans).where(eq(schema.accountBans.userId, p.userId));
+  if (banned) return null;
   const games = await db
     .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, description: schema.games.description, plays: schema.games.plays, plan: schema.games.plan })
     .from(schema.games)

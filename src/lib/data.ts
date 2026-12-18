@@ -3,6 +3,7 @@ import { customAlphabet } from "nanoid";
 import { db, schema } from "./db";
 import { DATA_LIMITS, normalizeRows, releasedRows, reportData, type DataReport } from "./data-report";
 import { GameError } from "./errors";
+import { takenDownMessage } from "./moderation";
 import { BATCH_WINDOW_MINUTES, planSave } from "./data-batch";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
@@ -21,7 +22,8 @@ const meta = (row: DataRow): DataMeta => {
 
 async function ownerOf(ownerId: string, gameId: string) {
   const [g] = await db.select().from(schema.games).where(and(eq(schema.games.id, gameId), eq(schema.games.ownerId, ownerId)));
-  if (!g || g.status === "removed") throw new GameError("No game with that id belongs to you.");
+  if (!g) throw new GameError("No game with that id belongs to you.");
+  if (g.status === "removed") throw new GameError(takenDownMessage(g));
   return g;
 }
 

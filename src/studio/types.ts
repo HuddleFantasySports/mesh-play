@@ -52,6 +52,8 @@ export type GameListItem = {
   play: string;
   preview: string;
   cover?: unknown;
+  /** Why MESH took the game down ("" if no reason was given), or null when it's not taken down. */
+  removedReason?: string | null;
 };
 
 export type Stats = {

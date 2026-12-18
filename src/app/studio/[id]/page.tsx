@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Cover } from "@/app/Cover";
 import { dataSummary } from "@/lib/data";
-import { GameError, gameUrls, listVersions, ownedGame, pendingChanges } from "@/lib/games";
+import { GameError, gameUrls, listVersions, ownedGame, ownGameAnyState, pendingChanges } from "@/lib/games";
+import { takenDownMessage } from "@/lib/moderation";
 import { statsFor } from "@/lib/plays";
 import { requireCreator } from "@/lib/session";
 import { goLive, removeGame, restore, takeOffline } from "../actions";
@@ -28,6 +29,9 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
   const { id } = await params;
   const { done } = await searchParams;
   const user = await requireCreator(`/studio/${id}`);
+  const any = await ownGameAnyState(user.id, id);
+  if (!any) notFound();
+  if (any.status === "removed") return <TakenDown g={any} />;
   const g = await ownedGame(user.id, id).catch((e) => (e instanceof GameError ? null : Promise.reject(e)));
   if (!g) notFound();
   const built = g.currentVersion > 0;
@@ -197,6 +201,28 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
             </label>
           </ActionForm>
         )}
+      </section>
+    </>
+  );
+}
+
+/** What the creator sees for a game MESH took down: why, and that it's locked. */
+function TakenDown({ g }: { g: { id: string; title: string; removedReason: string | null; removedAt: Date | null } }) {
+  return (
+    <>
+      <Link href="/studio" className="self-start text-sm font-bold text-ink2 no-underline hover:text-ink">← All games</Link>
+      <header className="flex flex-wrap items-center gap-4">
+        <Cover id={g.id} title={g.title} mini className="h-20 w-20 shrink-0 rounded-[16px]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="flex"><StatusPill g={{ status: "removed", built: true }} /></span>
+          <h1 className="d text-[clamp(32px,4.6vw,52px)]">{g.title}</h1>
+        </div>
+      </header>
+      <section role="alert" className="card flex flex-col gap-2 border-red/40">
+        <h2 className="d text-[20px]">MESH took this game down</h2>
+        <p>{takenDownMessage(g)}</p>
+        {g.removedAt && <p className="text-[13px] text-ink2">Taken down {g.removedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}. Its link, previews and data are off; its code, data and plays are kept.</p>}
+        <p className="text-[13px] text-ink2"><Link href="/rules">What&rsquo;s allowed on MESH</Link></p>
       </section>
     </>
   );

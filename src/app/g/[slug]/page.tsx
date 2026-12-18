@@ -9,6 +9,7 @@ import { releaseKey } from "@/lib/frame";
 import { GameTile, playsLabel } from "../../GameTile";
 import { GameFrame } from "../GameFrame";
 import { GameStage } from "../GameStage";
+import { ReportButton } from "../ReportButton";
 import { PlaySession } from "../PlaySession";
 import { ChallengeBanner, ResultCard } from "../ResultCard";
 
@@ -72,6 +73,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
         description={game.description}
         label={playsLabel(game.plays)}
         byline={by ? <Link href={`/u/${by}`} className="font-bold no-underline hover:underline" style={{ color: "inherit" }}>by @{by}</Link> : undefined}
+        report={<ReportButton gameId={game.id} title={game.title} />}
         banner={c ? <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} /> : undefined}
         aside={
           <>

@@ -202,6 +202,7 @@ async function copy(text: string, done = "Copied") {
 
 // ---------- shared pieces ----------
 function statusPill(g: { status: string; publishedVersion: number | null; version: number; built: boolean }, pending = false) {
+  if (g.status === "removed") return h("span", { class: "pill removed" }, "Taken down by MESH");
   if (!g.built) return h("span", { class: "pill draft" }, "Planned");
   if (g.status === "published") return pending ? h("span", { class: "pill pending" }, "Live · changes waiting") : h("span", { class: "pill live" }, "Live");
   return h("span", { class: "pill draft" }, "Draft");
@@ -218,8 +219,9 @@ function coverArt(id: string, cover: unknown, key?: string, art?: { pattern: Pat
   return wrap.firstElementChild as Element;
 }
 function thumb(g: { id: string; cover?: unknown; status: string; previewKey?: string; preview?: string }) {
-  const c = resolveCover(g.id, g.cover);
-  return h("span", { class: "thumb", style: `background:${c.bg}`, "aria-hidden": "true" }, coverArt(g.id, g.cover, keyOf(g)));
+  const cover = g.status === "removed" ? null : g.cover; // a taken-down game's image isn't served
+  const c = resolveCover(g.id, cover);
+  return h("span", { class: "thumb", style: `background:${c.bg}`, "aria-hidden": "true" }, coverArt(g.id, cover, keyOf(g)));
 }
 function gameHeader(g: GameDetail, sub?: Child, onCover?: () => void) {
   const c = resolveCover(g.id, g.cover);
@@ -332,13 +334,32 @@ function preview(g: GameDetail) {
 }
 
 // ---------- views ----------
+/** Opens one of the creator's games, or explains why MESH took it down (it can't be opened or changed then). */
+function openGame(g: GameListItem) {
+  if (g.status === "removed") return renderTakenDown(g);
+  loading("Opening " + g.title);
+  studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message)));
+}
+function renderTakenDown(g: GameListItem) {
+  stopPreview?.();
+  show(h("div", { class: "stack" },
+    h("div", { class: "row" }, h("h1", { class: "grow truncate" }, g.title), statusPill(g)),
+    h("div", { class: "card stack", role: "alert" },
+      h("h3", null, "MESH took this game down"),
+      h("p", null, g.removedReason ? `Reason: ${g.removedReason}` : "MESH didn't give a reason."),
+      h("p", { class: "muted" }, "Its link, previews and data are off, so it can't be changed or published while it's down. Its code, data and plays are kept. If you think this is a mistake, contact the MESH team."),
+      h("div", { class: "actions" }, btn("What's allowed on MESH", () => open(`${API}/rules`), "btn small"))),
+    h("div", { class: "actions" }, btn("All your games", () => { loading("Opening your games"); studio({ action: "home" }).catch((e) => failure(String(e.message))); }, "btn")),
+  ));
+}
+
 function renderHome(games: GameListItem[]) {
   show(
     h("div", { class: "row" }, h("h1", { class: "grow" }, "Your games"), btn("New game", () => renderStart(null, []), "btn primary")),
     games.length === 0
       ? h("div", { class: "card stack" }, h("h3", null, "Nothing here yet"), h("p", { class: "muted" }, "Describe a game idea in the chat and MESH Studio will plan it, build it, and let you test it before anyone else sees it."))
       : h("div", { class: "stack" }, games.map((g) =>
-          h("button", { type: "button", class: "card button", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
+          h("button", { type: "button", class: "card button", on: { click: () => openGame(g) } },
             thumb(g),
             h("div", { class: "grow stack", style: "gap:4px" },
               h("div", { class: "row" }, h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)),
@@ -381,7 +402,7 @@ function renderStart(idea: string | null, games: GameListItem[]) {
       h("div", { class: "chips" }, IDEAS.map((t) => h("button", { type: "button", class: "chip", on: { click: () => { box.value = t; box.dispatchEvent(new Event("input")); box.focus(); } } }, t)))),
     games.length ? h("div", { class: "stack" },
       h("p", { class: "eyebrow" }, "Or keep working on one of yours"),
-      games.map((g) => h("button", { type: "button", class: "card button row", on: { click: () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message))); } } },
+      games.map((g) => h("button", { type: "button", class: "card button row", on: { click: () => openGame(g) } },
         thumb(g),
         h("h3", { class: "grow truncate" }, g.title), statusPill(g, g.unpublishedChanges)))) : null,
   );

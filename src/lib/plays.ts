@@ -4,6 +4,7 @@ import { db, schema } from "./db";
 import { gameStats, overallRecord, playerHistory } from "./stats";
 import { beatPercent } from "./rank";
 import { GameError } from "./errors";
+import { takenDownMessage } from "./moderation";
 import { utcToday } from "./data";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
@@ -115,7 +116,8 @@ export async function standing(gameId: string, day: string, score: number, playe
 /** A game's numbers for its creator (live plays only; test plays are counted apart). */
 export async function statsFor(ownerId: string, gameId: string, today = utcToday()) {
   const [g] = await db.select().from(schema.games).where(and(eq(schema.games.id, gameId), eq(schema.games.ownerId, ownerId)));
-  if (!g || g.status === "removed") throw new GameError("No game with that id belongs to you.");
+  if (!g) throw new GameError("No game with that id belongs to you.");
+  if (g.status === "removed") throw new GameError(takenDownMessage(g));
   const since = new Date(Date.now() - 90 * 864e5);
   const rows = await db
     .select(playCols)

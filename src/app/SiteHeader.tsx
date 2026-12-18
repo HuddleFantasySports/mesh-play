@@ -36,6 +36,7 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-5 px-4 py-6 text-[13px] text-ink2 md:px-7">
         <span>© 2026 MESH</span>
         <Link href="/build">How it works</Link>
+        <Link href="/rules">Rules</Link>
         <span className="ml-auto">Not affiliated with any league or team.</span>
         <ThemeToggle className="md:hidden" />
       </div>

@@ -43,7 +43,7 @@ export function gameFrameResponse(html: string, opts: { cache: boolean; config: 
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": csp,
       "x-content-type-options": "nosniff",
-      "cache-control": opts.cache ? "public, s-maxage=60, stale-while-revalidate=600" : "no-store",
+      "cache-control": opts.cache ? "public, s-maxage=60, stale-while-revalidate=60" : "no-store",
     },
   });
 }

@@ -292,7 +292,7 @@ export function mcpHandlerFor(userId: string) {
         },
         async ({ idea }) =>
           studioRun(async () => {
-            const games = (await listGames(userId)).slice(0, 3);
+            const games = (await listGames(userId)).filter((g) => g.status !== "removed").slice(0, 3);
             return openStudio(
               userId,
               idea

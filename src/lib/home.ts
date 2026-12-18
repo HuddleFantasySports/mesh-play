@@ -61,8 +61,8 @@ export const homeForPages = unstable_cache(
     return { lineup: s.lineup.map(forPage), popular: s.popular.map(forPage), fresh: s.fresh.map(forPage) };
   },
   ["home-sections-v3"],
-  { revalidate: 60 },
+  { revalidate: 60, tags: ["home"] },
 );
 
 /** Creators with a handle and live games, for the home page. Recomputed at most once a minute. */
-export const creatorsForPages = unstable_cache(() => topCreators(8), ["top-creators-v1"], { revalidate: 60 });
+export const creatorsForPages = unstable_cache(() => topCreators(8), ["top-creators-v1"], { revalidate: 60, tags: ["home"] });

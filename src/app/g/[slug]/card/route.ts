@@ -22,6 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const found = resolveCover(g.id, g.cover).image ? await coverImage(g.id, null) : null;
   const image = found && found.mime !== "image/webp" ? found : null;
   const img = await renderCard({ gameId: g.id, title: g.title, cover: g.cover, image: image ? `data:${image.mime};base64,${image.body.toString("base64")}` : undefined, score, maxScore: maxScore || undefined, line, host: new URL(APP_URL).host });
-  img.headers.set("cache-control", "public, max-age=3600, s-maxage=86400");
+  // Short enough that a game or cover MESH takes down drops out of fresh link previews quickly.
+  img.headers.set("cache-control", "public, max-age=600, s-maxage=600");
   return img;
 }
