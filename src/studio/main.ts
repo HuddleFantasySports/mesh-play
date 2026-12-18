@@ -1,5 +1,5 @@
-// MESH Studio: the MESH app inside the creator's AI chat. Every MESH tool opens it; it shows
-// the plan, builds as they happen, playable previews, data reports, publishing and stats.
+// MESH Studio: the MESH app inside the creator's AI chat. start_game opens it once and every later
+// MESH step (questions, plan, build, data, publishing, stats) shows up in that same window.
 import { App } from "@modelcontextprotocol/ext-apps";
 import type { DataRows, GameDetail, GameListItem, Question, SavedData, Stats, StudioPayload, Version } from "./types";
 import type { Check } from "../lib/checks";
@@ -102,7 +102,6 @@ function toast(text: string) {
 
 // ---------- host connection ----------
 const app = new App({ name: "MESH Studio", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
-let toolName = "";
 
 async function toggleFullscreen() {
   try {
@@ -136,10 +135,11 @@ function tellChat(note: string) {
 async function ask(text: string) {
   try {
     const r = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
-    if (r.isError) toast("Type your request in the chat instead.");
+    if (r.isError) return toast("Type your request in the chat instead.");
   } catch {
     /* the host may still deliver it */
   }
+  working();
 }
 async function open(url: string) {
   try {
@@ -392,22 +392,6 @@ function renderPlan(g: GameDetail) {
   );
 }
 
-function renderBuilding(args: Record<string, unknown>, phase: "writing" | "checking") {
-  const html = typeof args.html === "string" ? args.html : "";
-  const title = typeof args.title === "string" && args.title ? args.title : "your game";
-  const bytes = new TextEncoder().encode(html).length;
-  show(
-    h("p", { class: "eyebrow" }, toolName === "update_game" ? "Updating" : "Building"),
-    h("h1", null, title),
-    h("div", { class: "card" }, stepsList([
-      { label: toolName === "update_game" ? "Writing the new version" : "Writing game code", state: phase === "writing" ? "doing" : "done", meta: bytes ? kb(bytes) : undefined },
-      { label: "Running MESH build checks", state: phase === "checking" ? "doing" : "todo" },
-      { label: "Preparing your test play", state: "todo" },
-    ])),
-    h("div", { class: "shimmer", style: "height:220px" }),
-  );
-}
-
 type Tab = "play" | "data" | "plays" | "versions";
 function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: Stats; versions?: Version[]; rows?: DataRows; saved?: boolean } = {}) {
   const tab = opts.tab ?? "play";
@@ -645,9 +629,7 @@ function renderPublish(g: GameDetail, effect?: string) {
     show(h("p", { class: "eyebrow" }, "Publishing"), h("h1", null, g.title), h("div", { class: "card" }, stepsList([
       { label: `Pinning version ${g.version} and its data`, state: "doing" }])));
     try {
-      const r = await app.callServerTool({ name: "publish_game", arguments: { gameId: g.id, confirmed: true } });
-      if (r.isError) throw new Error((r.content?.[0] as { text?: string })?.text ?? "Publishing failed.");
-      render(r.structuredContent as StudioPayload);
+      await studio({ action: "publish", gameId: g.id });
       tellChat(`Published "${g.title}" (gameId ${g.id}) version ${g.version}. It's live at ${g.play}.`);
     } catch (e) {
       failure((e as Error).message, () => renderPublish(g, effect));
@@ -681,6 +663,7 @@ function renderPublished(g: GameDetail) {
 
 // ---------- routing ----------
 function render(p: StudioPayload) {
+  lastShown = p;
   if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
   switch (p.view) {
     case "start": return renderStart(p.idea, p.games);
@@ -697,14 +680,72 @@ function render(p: StudioPayload) {
   }
 }
 
-const BUILD_TOOLS = new Set(["create_game", "update_game"]);
-app.ontoolinputpartial = ({ arguments: args }) => { if (BUILD_TOOLS.has(toolName) && args) renderBuilding(args, "writing"); };
-app.ontoolinput = ({ arguments: args }) => { if (BUILD_TOOLS.has(toolName) && args && typeof args.html === "string") renderBuilding(args, "checking"); };
+// ---------- one window ----------
+// This window was opened by start_game or open_studio. Later MESH steps don't open windows of their
+// own: MESH saves what to show and this window picks it up. A newer Studio window takes over.
+let win: { id: string; seq: number } | null = null;
+let lastShown: StudioPayload | null = null;
+let lastActive = Date.now();
+let polling = false;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+function pollDelay() {
+  const idle = Date.now() - lastActive;
+  return idle < 5 * 60_000 ? 1500 : idle < 30 * 60_000 ? 5000 : 15000;
+}
+function schedulePoll(delay = pollDelay()) {
+  clearTimeout(pollTimer);
+  if (win) pollTimer = setTimeout(poll, delay);
+}
+async function poll() {
+  if (!win || polling) return;
+  if (document.visibilityState === "hidden") return schedulePoll(5000);
+  polling = true;
+  try {
+    const r = await app.callServerTool({ name: "studio", arguments: { action: "poll", windowId: win.id, since: win.seq } });
+    const f = r.structuredContent as { status: "same" | "new" | "moved"; seq?: number; payload?: StudioPayload } | undefined;
+    if (f?.status === "moved") return moved();
+    if (f?.status === "new" && f.payload && f.seq) {
+      win.seq = f.seq;
+      lastActive = Date.now();
+      render(f.payload);
+    }
+  } catch { /* try again shortly */ } finally {
+    polling = false;
+  }
+  schedulePoll();
+}
+function moved() {
+  win = null;
+  clearTimeout(pollTimer);
+  stopPreview?.();
+  show(h("div", { class: "card stack" }, h("h3", null, "MESH Studio moved"), h("p", { class: "muted" }, "It's open in a newer window further down the chat. Carry on there.")));
+}
+/** Shown after the creator answers, until the next MESH step lands in this window. */
+function working() {
+  lastActive = Date.now();
+  if (!win) return;
+  const back = lastShown;
+  stopPreview?.();
+  show(
+    h("p", { class: "eyebrow" }, "Working"),
+    h("h1", null, "On it"),
+    h("p", { class: "muted" }, "This window updates by itself when the next step is ready."),
+    h("div", { class: "shimmer", style: "height:160px" }),
+    back ? h("div", { class: "actions" }, btn("Back", () => render(back))) : null,
+  );
+  schedulePoll(800);
+}
+
 app.ontoolresult = (r) => {
   const text = r.content?.find((c) => c.type === "text");
   if (r.isError) return failure(text && "text" in text ? text.text : "MESH couldn't finish that.");
-  if (r.structuredContent) render(r.structuredContent as StudioPayload);
+  const p = r.structuredContent as (StudioPayload & { window?: { id: string; seq: number } }) | undefined;
+  if (!p) return;
+  if (p.window) { win = { ...p.window }; schedulePoll(); }
+  render(p);
 };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { lastActive = Date.now(); schedulePoll(300); } });
 app.ontoolcancelled = () => failure("Stopped before MESH finished.");
 app.onhostcontextchanged = (ctx) => { if (ctx.displayMode) setDisplayMode(ctx.displayMode); };
 app.onteardown = async () => { stopPreview?.(); return {}; };
@@ -715,9 +756,7 @@ app.connect().then(() => {
   connected = true;
   fit();
   const ctx = app.getHostContext();
-  toolName = ctx?.toolInfo?.tool?.name ?? "";
   fullscreenAvailable = !!ctx?.availableDisplayModes?.includes("fullscreen");
   if (ctx?.displayMode) setDisplayMode(ctx.displayMode);
   renderTop();
-  if (BUILD_TOOLS.has(toolName)) renderBuilding({}, "writing");
 }).catch(() => failure("MESH Studio couldn't connect to the chat. Reload the conversation and try again."));

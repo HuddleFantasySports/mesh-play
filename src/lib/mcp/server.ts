@@ -11,7 +11,7 @@ import { getDataSet, saveData } from "@/lib/data";
 import { statsFor } from "@/lib/plays";
 import { searchPlayers, checkPlayer, roster } from "@/lib/sports/data";
 import { accountLabel, AFTER_PUBLISH, publishConfirmation } from "./publish";
-import { gameDetail, STUDIO_CSP, STUDIO_HTML, STUDIO_URI, studioResult } from "./studio";
+import { gameDetail, openStudio, STUDIO_CSP, STUDIO_HTML, STUDIO_URI, studioPoll, studioResult, toStudio } from "./studio";
 
 const KIT_URL = `${APP_URL}/kit/v1.js`;
 const guide = BUILD_GUIDE.replaceAll("__KIT_URL__", KIT_URL);
@@ -25,7 +25,7 @@ async function run<T>(fn: () => Promise<T>) {
   try { return text(await fn()); } catch (e) { if (!(e instanceof GameError)) console.error(e); return fail(e); }
 }
 /** Runs a tool whose result MESH Studio renders. */
-async function studioRun(fn: () => Promise<{ content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown> }>) {
+async function studioRun(fn: () => Promise<{ content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown> }>) {
   try { return await fn(); } catch (e) { if (!(e instanceof GameError)) console.error(e); return fail(e); }
 }
 
@@ -114,8 +114,7 @@ export function mcpHandlerFor(userId: string) {
         },
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "plan_game",
         {
           title: "MESH Studio · Game plan",
@@ -128,20 +127,18 @@ export function mcpHandlerFor(userId: string) {
             description: z.string().max(200).describe("One line shown in the MESH feed and link previews"),
             plan: planSchema,
           }),
-          _meta: ui,
-        },
+                  },
         async (input) =>
           studioRun(async () => {
             const g = await planGame(userId, input);
-            return studioResult(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust), then save its data with save_data and build it with create_game using this gameId.`, {
+            return toStudio(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust), then save its data with save_data and build it with create_game using this gameId.`, {
               view: "plan",
               game: await gameDetail(userId, g.id),
             });
           }),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "save_data",
         {
           title: "MESH Studio · Load game data",
@@ -162,13 +159,12 @@ export function mcpHandlerFor(userId: string) {
             batchId: z.string().max(40).optional(),
             note: z.string().max(120).optional(),
           }),
-          _meta: ui,
-        },
+                  },
         async (input) =>
           studioRun(async () => {
             const saved = await saveData(userId, input);
             const warnings = saved.report.issues.map((i) => i.text);
-            return studioResult(
+            return toStudio(
               userId,
               `Saved "${saved.name}" version ${saved.version}: ${saved.report.rows} rows${saved.report.days ? `, daily ${saved.report.days.first} to ${saved.report.days.last}` : ""}.` +
                 (warnings.length ? ` MESH flagged: ${warnings.join(" ")}` : " No problems found.") + ` ${SHORT}`,
@@ -188,8 +184,7 @@ export function mcpHandlerFor(userId: string) {
         async ({ gameId, name, offset, limit }) => run(() => getDataSet(userId, gameId, name, { offset, limit })),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "create_game",
         {
           title: "MESH Studio · Build",
@@ -202,12 +197,11 @@ export function mcpHandlerFor(userId: string) {
             description: z.string().max(200).describe("One line shown in the MESH feed and link previews"),
             html: z.string().min(50),
           }),
-          _meta: ui,
-        },
+                  },
         async (input) =>
           studioRun(async () => {
             const saved = await createGame(userId, input);
-            return studioResult(
+            return toStudio(
               userId,
               `Built "${saved.title}" version ${saved.version} (gameId ${saved.id}), saved to ${await savedTo()}. The creator can test it in MESH Studio now. ${SHORT} Ask what they'd change; use update_game for changes and publish_game only when they say it's ready.`,
               { view: "game", game: await gameDetail(userId, saved.id), checks: saved.checks, saved: { version: saved.version } },
@@ -215,8 +209,7 @@ export function mcpHandlerFor(userId: string) {
           }),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "update_game",
         {
           title: "MESH Studio · Update",
@@ -228,13 +221,12 @@ export function mcpHandlerFor(userId: string) {
             description: z.string().max(200).optional(),
             note: z.string().max(120).optional().describe("What changed, for version history"),
           }),
-          _meta: ui,
-        },
+                  },
         async (input) =>
           studioRun(async () => {
             const saved = await updateGame(userId, input);
             const live = saved.status === "published" ? " Players still see the live version until the creator publishes again." : "";
-            return studioResult(userId, `Saved "${saved.title}" version ${saved.version}.${live} ${SHORT}`, {
+            return toStudio(userId, `Saved "${saved.title}" version ${saved.version}.${live} ${SHORT}`, {
               view: "game",
               game: await gameDetail(userId, saved.id),
               checks: saved.checks,
@@ -281,7 +273,7 @@ export function mcpHandlerFor(userId: string) {
         async ({ idea }) =>
           studioRun(async () => {
             const games = (await listGames(userId)).slice(0, 3);
-            return studioResult(
+            return openStudio(
               userId,
               idea
                 ? "MESH Studio is open with their idea. Read get_build_guide, then ask anything you still need with ask_creator (or plan it with plan_game). Don't reply in the chat beyond one short line."
@@ -291,8 +283,7 @@ export function mcpHandlerFor(userId: string) {
           }),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "ask_creator",
         {
           title: "MESH Studio · Questions",
@@ -309,11 +300,10 @@ export function mcpHandlerFor(userId: string) {
             })).min(1).max(3),
           }),
           annotations: { readOnlyHint: true },
-          _meta: ui,
-        },
+                  },
         async ({ intro, questions }) =>
           studioRun(async () =>
-            studioResult(userId, "MESH Studio is showing these questions. The creator's answers arrive as their next message. Don't repeat the questions in the chat.", {
+            toStudio(userId, "MESH Studio is showing these questions. The creator's answers arrive as their next message. Don't repeat the questions in the chat.", {
               view: "questions",
               intro: intro ?? null,
               questions: questions.map((q) => ({ ...q, other: q.other ?? true })),
@@ -326,7 +316,7 @@ export function mcpHandlerFor(userId: string) {
         "open_studio",
         {
           title: "MESH Studio",
-          description: "Open MESH Studio: the creator's games, or one game (gameId) with its test play, data, stats and versions. Use when they want to see or manage their games.",
+          description: "Open a MESH Studio window: the creator's games, or one game (gameId) with its test play, data, stats and versions. Only when MESH Studio isn't open in this chat yet, or the creator asks to see their games: every other MESH step already shows in the open Studio window.",
           inputSchema: z.object({ gameId: z.string().optional() }),
           annotations: { readOnlyHint: true },
           _meta: { ...ui, "openai/ui": { entrypoints: [{ type: "global" }] } },
@@ -334,26 +324,24 @@ export function mcpHandlerFor(userId: string) {
         async ({ gameId }) =>
           studioRun(async () =>
             gameId
-              ? studioResult(userId, `Opened this game in MESH Studio. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) })
-              : studioResult(userId, `Opened MESH Studio. ${SHORT}`, { view: "home", games: await listGames(userId) }),
+              ? openStudio(userId, `Opened this game in MESH Studio. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) })
+              : openStudio(userId, `Opened MESH Studio. ${SHORT}`, { view: "home", games: await listGames(userId) }),
           ),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "get_game_stats",
         {
           title: "MESH Studio · Stats",
           description: "A game's plays, players, returning players, average score, the last 14 days and how scores spread (public plays; the creator's test plays are counted apart).",
           inputSchema: z.object({ gameId: z.string() }),
           annotations: { readOnlyHint: true },
-          _meta: ui,
-        },
+                  },
         async ({ gameId }) =>
           studioRun(async () => {
             const stats = await statsFor(userId, gameId);
             const d = stats.last90Days;
-            return studioResult(userId, `${stats.title}: ${stats.allTimePlays} plays all time; last 90 days ${d.plays} plays by ${d.players} ${d.players === 1 ? "player" : "players"} (${d.returningPlayers} came back), average score ${d.averageScore ?? "n/a"}%. ${SHORT}`, {
+            return toStudio(userId, `${stats.title}: ${stats.allTimePlays} plays all time; last 90 days ${d.plays} plays by ${d.players} ${d.players === 1 ? "player" : "players"} (${d.returningPlayers} came back), average score ${d.averageScore ?? "n/a"}%. ${SHORT}`, {
               view: "stats",
               game: await gameDetail(userId, gameId),
               stats,
@@ -361,8 +349,7 @@ export function mcpHandlerFor(userId: string) {
           }),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "publish_game",
         {
           title: "MESH Studio · Publish",
@@ -375,33 +362,30 @@ export function mcpHandlerFor(userId: string) {
             confirmed: z.boolean().optional().describe("true only after the creator has seen the title, version and account and said yes"),
           }),
           annotations: { openWorldHint: true },
-          _meta: ui,
-        },
+                  },
         async ({ gameId, confirmed }) =>
           studioRun(async () => {
             if (!confirmed) {
               const c = publishConfirmation(await publishTarget(userId, gameId), await getAccount(userId));
-              return studioResult(userId, JSON.stringify({ ...c, next: `${c.next} In MESH Studio they can press Go live themselves. ${SHORT}` }), { view: "publish", game: await gameDetail(userId, gameId), effect: c.effect });
+              return toStudio(userId, JSON.stringify({ ...c, next: `${c.next} In MESH Studio they can press Go live themselves. ${SHORT}` }), { view: "publish", game: await gameDetail(userId, gameId), effect: c.effect });
             }
             const p = await publishGame(userId, gameId);
-            return studioResult(userId, `"${p.title}" is live at ${p.play} under ${await savedTo()}. ${AFTER_PUBLISH} ${SHORT}`, { view: "published", game: await gameDetail(userId, gameId) });
+            return toStudio(userId, `"${p.title}" is live at ${p.play} under ${await savedTo()}. ${AFTER_PUBLISH} ${SHORT}`, { view: "published", game: await gameDetail(userId, gameId) });
           }),
       );
 
-      registerAppTool(
-        server,
+      server.registerTool(
         "unpublish_game",
         {
           title: "MESH Studio · Unpublish",
           description: "Take a game off its public link and out of the MESH feed. Its code, data, versions and plays are kept, and it can be published again. Only when the creator asks.",
           inputSchema: z.object({ gameId: z.string() }),
           annotations: { destructiveHint: true },
-          _meta: ui,
-        },
+                  },
         async ({ gameId }) =>
           studioRun(async () => {
             const g = await unpublishGame(userId, gameId);
-            return studioResult(userId, `"${g.title}" is no longer public. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) });
+            return toStudio(userId, `"${g.title}" is no longer public. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) });
           }),
       );
 
@@ -413,7 +397,9 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH Studio action",
           description: "Used by MESH Studio itself.",
           inputSchema: z.object({
-            action: z.enum(["home", "game", "rows", "stats", "versions", "restore", "upload"]),
+            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish"]),
+            windowId: z.string().max(64).optional(),
+            since: z.number().int().min(0).optional(),
             gameId: z.string().optional(),
             name: z.string().optional(),
             offset: z.number().int().min(0).optional(),
@@ -428,6 +414,10 @@ export function mcpHandlerFor(userId: string) {
         },
         async (a) =>
           studioRun(async () => {
+            if (a.action === "poll") {
+              const r = await studioPoll(userId, a.windowId ?? "", a.since ?? 0);
+              return { content: [{ type: "text" as const, text: r.status }], structuredContent: r as unknown as Record<string, unknown> };
+            }
             if (a.action === "home") return studioResult(userId, "MESH Studio home.", { view: "home", games: await listGames(userId) });
             if (!a.gameId) throw new GameError("Pick a game first.");
             const gameId = a.gameId;
@@ -444,6 +434,10 @@ export function mcpHandlerFor(userId: string) {
                 const saved = await restoreVersion(userId, gameId, a.version ?? 0);
                 return studioResult(userId, `Restored as version ${saved.version}.`, { view: "game", game: await gameDetail(userId, gameId), checks: saved.checks, saved: { version: saved.version } });
               }
+              case "publish": {
+                const p = await publishGame(userId, gameId);
+                return studioResult(userId, `"${p.title}" is live at ${p.play}.`, { view: "published", game: await gameDetail(userId, gameId) });
+              }
               case "upload": {
                 const saved = await saveData(userId, { gameId, name: a.name ?? "", rows: a.rows ?? [], mode: a.mode, release: a.release, keyField: a.keyField, batchId: a.batchId, note: "uploaded in MESH Studio" });
                 return studioResult(userId, `Uploaded ${saved.added} rows to "${saved.name}".`, { view: "data", game: await gameDetail(userId, gameId), saved });
@@ -458,7 +452,7 @@ export function mcpHandlerFor(userId: string) {
         "MESH turns sports game ideas into shareable daily games, built in MESH Studio. " +
         "As soon as the user wants to make a game with MESH, or invokes MESH, call start_game before anything else, even before reading the guide: MESH Studio opens and asks what kind of game they want. " +
         "Then call get_build_guide and follow it. Ask every question through ask_creator so it appears in MESH Studio, never in the chat. " +
-        "MESH Studio shows plans, builds, test plays, data reports, publishing and stats to the creator, so keep your own replies to one or two short lines and let MESH Studio carry the detail. " +
+        "MESH Studio stays in one window the whole time: plans, builds, test plays, data reports, publishing and stats all show up in the window start_game opened, so don't open another one. Keep your own replies to one or two short lines and let MESH Studio carry the detail. " +
         "Never publish without the user's go-ahead.",
     },
   );

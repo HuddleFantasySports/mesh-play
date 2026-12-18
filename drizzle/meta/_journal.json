@@ -36,6 +36,13 @@
       "when": 1797455733677,
       "tag": "0004_creator_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797620433251,
+      "tag": "0005_studio_feed",
+      "breakpoints": true
     }
   ]
 }

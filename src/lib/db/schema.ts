@@ -125,3 +125,13 @@ export const creatorProfiles = pgTable(
   },
   (t) => [uniqueIndex("creator_profiles_handle_idx").on(t.handle)],
 );
+
+// What the open MESH Studio window shows. One row per creator: every MESH step writes its view here
+// and the Studio window that start_game opened picks it up, so the whole flow stays in that window.
+export const studioFeed = pgTable("studio_feed", {
+  userId: text("user_id").primaryKey(),
+  windowId: text("window_id").notNull(),
+  seq: integer("seq").notNull().default(0),
+  payload: jsonb("payload").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
