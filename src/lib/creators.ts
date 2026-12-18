@@ -74,7 +74,7 @@ export async function topCreators(limit = 8) {
     from creator_profiles c
     join games g on g.owner_id = c.user_id and g.status = 'published'
     left join (
-      select game_id, count(distinct player_id) as players from plays where stage = 'live' and created_at >= ${since} group by game_id
+      select game_id, count(distinct player_id) as players from plays where stage = 'live' and counted and created_at >= ${since} group by game_id
     ) p on p.game_id = g.id
     group by c.handle, c.bio
     order by players desc, games desc, c.handle

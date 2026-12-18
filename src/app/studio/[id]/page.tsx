@@ -104,7 +104,7 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
       </section>
 
       <section aria-labelledby="stats" className="flex flex-col gap-3">
-        <h2 id="stats" className="d text-[24px]">Stats <span className="text-[15px] font-semibold text-ink2" style={{ fontFamily: "var(--font-sans)", letterSpacing: 0 }}>last 90 days, live plays only</span></h2>
+        <h2 id="stats" className="d text-[24px]">Stats <span className="text-[15px] font-semibold text-ink2" style={{ fontFamily: "var(--font-sans)", letterSpacing: 0 }}>last 90 days, plays that count</span></h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           {[
             ["Plays", s.plays],
@@ -119,6 +119,13 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
             </span>
           ))}
         </div>
+        {stats.notCounted.length > 0 && (
+          <details className="card !py-3 text-[14px]">
+            <summary className="cursor-pointer font-semibold">{stats.notCounted.reduce((a, r) => a + r.plays, 0).toLocaleString()} plays didn&rsquo;t count</summary>
+            <p className="mt-2 text-ink2">Plays count once per player per day for daily games, and up to 10 a day for unlimited ones. Your own plays, and anything that looks automated, don&rsquo;t count.</p>
+            <ul className="mt-2 flex flex-col gap-1">{stats.notCounted.map((r) => <li key={r.reason} className="flex justify-between gap-3"><span>{r.label}</span><b className="tabular-nums">{r.plays.toLocaleString()}</b></li>)}</ul>
+          </details>
+        )}
         {s.plays > 0 ? (
           <div className="grid gap-4 md:grid-cols-[3fr_2fr]">
             <div className="card flex flex-col gap-3">

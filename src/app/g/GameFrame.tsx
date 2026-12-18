@@ -12,6 +12,17 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
   const frame = useRef<HTMLIFrameElement>(null);
   const readyAt = useRef<number | null>(null);
   const saving = useRef<Promise<void>>(Promise.resolve());
+  // Live games: the single-use ticket for the round being played (lib/fairplay.ts). Plays without one don't count.
+  const ticket = useRef<Promise<string | null>>(Promise.resolve(null));
+  const nextTicket = useCallback(() => {
+    const player = props.stage === "live" ? playerId() : null;
+    ticket.current = player
+      ? fetch(`/api/games/${props.gameId}/ticket`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ playerId: player }) })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((b: { ticket?: string } | null) => b?.ticket ?? null, () => null)
+      : Promise.resolve(null);
+  }, [props.gameId, props.stage]);
+  useEffect(() => nextTicket(), [nextTicket]);
   const [result, setResult] = useState<{ summary: string } | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [sheet, setSheet] = useState(false);
@@ -86,10 +97,13 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
           setResult({ summary: round.summary });
           if (props.stage === "live") reportRound?.(round);
           const started = readyAt.current;
-          saving.current = fetch(`/api/games/${props.gameId}/play`, {
+          const roundTicket = ticket.current;
+          nextTicket();
+          saving.current = roundTicket.then((t) => fetch(`/api/games/${props.gameId}/play`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
+              ticket: t ?? undefined,
               playerId: playerId() ?? undefined,
               stage: props.stage,
               key: props.previewKey,
@@ -101,7 +115,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
               durationMs: started ? Math.min(Date.now() - started, 86_400_000) : undefined,
               detail: p.detail,
             }),
-          })
+          }))
             .then(() => void loadHistory(), () => undefined);
           readyAt.current = Date.now();
           return;
@@ -110,7 +124,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [props.gameId, props.shareUrl, props.stage, props.version, props.previewKey, loadHistory, reportRound]);
+  }, [props.gameId, props.shareUrl, props.stage, props.version, props.previewKey, loadHistory, reportRound, nextTicket]);
 
   useEffect(() => {
     if (!toast) return;

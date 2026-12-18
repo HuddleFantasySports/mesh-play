@@ -6,6 +6,7 @@ import { beatPercent } from "./rank";
 import { GameError } from "./errors";
 import { takenDownMessage } from "./moderation";
 import { utcToday } from "./data";
+import { checkTicket, countDecision, dayNear, NOT_COUNTED_LABEL, type NotCounted } from "./fairplay";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
 export const PLAYER_ID = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -22,14 +23,23 @@ export type PlayInput = {
   summary?: string;
   durationMs?: number;
   detail?: unknown;
+  /** The single-use ticket the game page got as the round loaded (live plays). */
+  ticket?: string;
 };
 
-export async function recordPlay(gameId: string, p: PlayInput) {
-  const [g] = await db.select({ id: schema.games.id, status: schema.games.status, previewKey: schema.games.previewKey }).from(schema.games).where(eq(schema.games.id, gameId));
+/** Who sent a play, as the play route sees it. */
+export type PlaySender = { ipHash: string; userId: string | null };
+
+export async function recordPlay(gameId: string, p: PlayInput, from: PlaySender = { ipHash: "", userId: null }) {
+  const [g] = await db
+    .select({ id: schema.games.id, status: schema.games.status, previewKey: schema.games.previewKey, ownerId: schema.games.ownerId, plan: schema.games.plan })
+    .from(schema.games)
+    .where(eq(schema.games.id, gameId));
   if (!g || g.status === "removed") return false;
   if (p.stage === "live" && g.status !== "published") return false;
   if (p.stage === "preview" && p.key !== g.previewKey) return false;
-  await db.insert(schema.plays).values({
+  const verdict = p.stage === "live" ? await judgePlay(g, p, from) : { counted: false as const, reason: null, ticket: null };
+  const saved = await db.insert(schema.plays).values({
     id: newId(),
     gameId,
     playerId: p.playerId ?? null,
@@ -41,9 +51,49 @@ export async function recordPlay(gameId: string, p: PlayInput) {
     summary: p.summary ?? null,
     durationMs: p.durationMs ?? null,
     detail: p.detail ?? null,
-  });
-  if (p.stage === "live") await db.update(schema.games).set({ plays: sql`${schema.games.plays} + 1` }).where(eq(schema.games.id, gameId));
+    counted: verdict.counted,
+    notCounted: verdict.reason,
+    ipHash: from.ipHash || null,
+    ticket: verdict.ticket,
+  }).onConflictDoNothing({ target: schema.plays.ticket }).returning({ id: schema.plays.id });
+  // Only plays that count go into the game's play count (and, later, payouts). A ticket sent twice at once saves once.
+  if (verdict.counted && saved.length) await db.update(schema.games).set({ plays: sql`${schema.games.plays} + 1` }).where(eq(schema.games.id, gameId));
   return true;
+}
+
+/** Whether a live play counts (lib/fairplay.ts has the rules), and the ticket to store with it. */
+async function judgePlay(g: { id: string; ownerId: string; plan: { cadence?: "daily" | "unlimited" } | null }, p: PlayInput, from: PlaySender) {
+  const no = (reason: NotCounted, ticket: string | null = null) => ({ counted: false as const, reason, ticket });
+  const ticket = p.ticket && p.playerId ? checkTicket(p.ticket, g.id, p.playerId) : null;
+  if (ticket?.ok) {
+    const [used] = await db.select({ id: schema.plays.id }).from(schema.plays).where(eq(schema.plays.ticket, p.ticket!)).limit(1);
+    if (used) return no("reused_ticket");
+  }
+  const since = new Date(Date.now() - 864e5);
+  const [playerToday, connectionToday] = ticket?.ok && p.playerId
+    ? await Promise.all([
+        db.select({ n: sql<number>`count(*)::int` }).from(schema.plays)
+          .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.playerId, p.playerId), eq(schema.plays.counted, true), p.day ? eq(schema.plays.day, p.day) : gte(schema.plays.createdAt, since)))
+          .then((r) => r[0]?.n ?? 0),
+        from.ipHash
+          ? db.select({ n: sql<number>`count(*)::int` }).from(schema.plays)
+              .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.ipHash, from.ipHash), eq(schema.plays.counted, true), gte(schema.plays.createdAt, since)))
+              .then((r) => r[0]?.n ?? 0)
+          : 0,
+      ])
+    : [0, 0];
+  const d = countDecision({
+    ticket,
+    isCreator: !!from.userId && from.userId === g.ownerId,
+    hasPlayer: !!p.playerId,
+    dayOk: dayNear(p.day),
+    cadence: g.plan?.cadence ?? null,
+    playerToday,
+    connectionToday,
+  });
+  // A good ticket is stored even when the play doesn't count, so it can't be used again.
+  const keep = ticket?.ok ? p.ticket! : null;
+  return d.counted ? { counted: true as const, reason: null, ticket: keep } : no(d.reason, keep);
 }
 
 const playCols = { day: schema.plays.day, score: schema.plays.score, maxScore: schema.plays.maxScore, summary: schema.plays.summary, createdAt: schema.plays.createdAt, playerId: schema.plays.playerId };
@@ -122,13 +172,22 @@ export async function statsFor(ownerId: string, gameId: string, today = utcToday
   const rows = await db
     .select(playCols)
     .from(schema.plays)
-    .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.stage, "live"), gte(schema.plays.createdAt, since)))
+    .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.stage, "live"), eq(schema.plays.counted, true), gte(schema.plays.createdAt, since)))
     .orderBy(desc(schema.plays.createdAt))
     .limit(20000);
+  // Live plays that didn't count (lib/fairplay.ts), by why, so the creator sees where they went.
+  const skipped = await db
+    .select({ reason: schema.plays.notCounted, plays: sql<number>`count(*)::int` })
+    .from(schema.plays)
+    .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.stage, "live"), eq(schema.plays.counted, false), gte(schema.plays.createdAt, since)))
+    .groupBy(schema.plays.notCounted);
+  const notCounted = skipped
+    .map((r) => ({ reason: r.reason ?? "no_ticket", label: NOT_COUNTED_LABEL[(r.reason ?? "no_ticket") as NotCounted] ?? "Didn't count", plays: Number(r.plays) }))
+    .sort((a, b) => b.plays - a.plays);
   const [{ previews }] = await db
     .select({ previews: sql<number>`count(*)::int` })
     .from(schema.plays)
     .where(and(eq(schema.plays.gameId, g.id), eq(schema.plays.stage, "preview")));
   const recent = rows.slice(0, 8).map((r) => ({ day: r.day, score: r.score, maxScore: r.maxScore, summary: r.summary, at: r.createdAt.toISOString() }));
-  return { gameId: g.id, title: g.title, allTimePlays: g.plays, last90Days: gameStats(rows, today), testPlays: previews, recent };
+  return { gameId: g.id, title: g.title, allTimePlays: g.plays, last90Days: gameStats(rows, today), testPlays: previews, notCounted, recent };
 }

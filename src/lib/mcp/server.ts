@@ -383,7 +383,7 @@ export function mcpHandlerFor(userId: string) {
           studioRun(async () => {
             const stats = await statsFor(userId, gameId);
             const d = stats.last90Days;
-            return toStudio(userId, `${stats.title}: ${stats.allTimePlays} plays all time; last 90 days ${d.plays} plays by ${d.players} ${d.players === 1 ? "player" : "players"} (${d.returningPlayers} came back), average score ${d.averageScore ?? "n/a"}%. ${SHORT}`, {
+            return toStudio(userId, `${stats.title}: ${stats.allTimePlays} plays all time; last 90 days ${d.plays} plays by ${d.players} ${d.players === 1 ? "player" : "players"} (${d.returningPlayers} came back), average score ${d.averageScore ?? "n/a"}%.${stats.notCounted.length ? ` ${stats.notCounted.reduce((x, r) => x + r.plays, 0)} more plays didn't count (repeat plays, the creator's own, or automated).` : ""} ${SHORT}`, {
               view: "stats",
               game: await gameDetail(userId, gameId),
               stats,

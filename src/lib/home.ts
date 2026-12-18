@@ -23,7 +23,7 @@ export async function rankedGames(): Promise<ListedGame[]> {
         count(distinct player_id) filter (where created_at < ${start.toISOString()}) as players_week,
         count(distinct player_id) filter (where created_at >= ${start.toISOString()}) as players_today
       from plays
-      where stage = 'live' and created_at >= ${weekStart.toISOString()}
+      where stage = 'live' and counted and created_at >= ${weekStart.toISOString()}
       group by game_id
     ) p on p.game_id = g.id
     left join creator_profiles c on c.user_id = g.owner_id

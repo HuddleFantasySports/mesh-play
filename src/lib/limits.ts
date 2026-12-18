@@ -21,6 +21,7 @@ export const RATE_LIMITS = {
   publish: { limit: 60, windowSec: HOUR, message: "That's a lot of publishing in an hour. Wait a bit, then publish again." },
   // Players, by connection. Shared wifi (a school, a bar) puts many players behind one connection, so these are high.
   playIp: { limit: 600, windowSec: TEN_MIN, message: "Too many plays from here. Wait a few minutes." },
+  ticketIp: { limit: 600, windowSec: TEN_MIN, message: "Too many games started from here. Wait a few minutes." },
   playPlayer: { limit: 40, windowSec: TEN_MIN, message: "Too many plays of this game. Wait a few minutes." },
   readIp: { limit: 1500, windowSec: TEN_MIN, message: "Too many requests from here. Wait a minute." },
 } satisfies Record<string, Rule>;

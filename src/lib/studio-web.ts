@@ -18,12 +18,12 @@ export async function creatorOverview(ownerId: string, days = 30) {
     ? await Promise.all([
         db.execute<PerGame>(sql`
           select game_id, count(*)::int as plays_week, count(distinct player_id)::int as players_week
-          from plays where stage = 'live' and game_id in ${ids} and created_at >= ${week.toISOString()} group by game_id`),
+          from plays where stage = 'live' and counted and game_id in ${ids} and created_at >= ${week.toISOString()} group by game_id`),
         db.execute<PerDay>(sql`
           select to_char(created_at, 'YYYY-MM-DD') as day, count(*)::int as plays, count(distinct player_id)::int as players
-          from plays where stage = 'live' and game_id in ${ids} and created_at >= ${since.toISOString()} group by 1`),
+          from plays where stage = 'live' and counted and game_id in ${ids} and created_at >= ${since.toISOString()} group by 1`),
         db.execute<{ players: number }>(sql`
-          select count(distinct player_id)::int as players from plays where stage = 'live' and game_id in ${ids} and created_at >= ${week.toISOString()}`),
+          select count(distinct player_id)::int as players from plays where stage = 'live' and counted and game_id in ${ids} and created_at >= ${week.toISOString()}`),
       ])
     : [{ rows: [] as PerGame[] }, { rows: [] as PerDay[] }, { rows: [{ players: 0 }] }];
   const byGame = new Map(perGame.rows.map((r) => [r.game_id, r]));

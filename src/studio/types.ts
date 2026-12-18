@@ -61,6 +61,8 @@ export type Stats = {
   title: string;
   allTimePlays: number;
   testPlays: number;
+  /** Live plays in the last 90 days that didn't count, by why (repeat plays, the creator's own...). */
+  notCounted: { reason: string; label: string; plays: number }[];
   last90Days: {
     plays: number;
     players: number;

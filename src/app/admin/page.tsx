@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { adminCounts, recentActions, reportQueue, searchAdmin, takenDownGames } from "@/lib/admin";
+import { adminCounts, flaggedGames, recentActions, reportQueue, searchAdmin, takenDownGames } from "@/lib/admin";
 import { reviewKey } from "@/lib/moderation-keys";
 import { requireAdmin } from "@/lib/session";
 import { Cover } from "../Cover";
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const TABS = [
   ["reports", "Reports"],
   ["down", "Taken down"],
+  ["plays", "Plays"],
   ["search", "Search"],
   ["log", "Log"],
 ] as const;
@@ -37,12 +38,14 @@ export default async function AdminHome({ searchParams }: Props) {
             {label}
             {t === "reports" && counts.reportedGames > 0 && <span className="pill !h-5 bg-red !px-1.5 text-[11.5px] text-white">{counts.reportedGames}</span>}
             {t === "down" && counts.takenDown > 0 && <span className="pill !h-5 !px-1.5 text-[11.5px]">{counts.takenDown}</span>}
+            {t === "plays" && counts.held > 0 && <span className="pill !h-5 bg-sun !px-1.5 text-[11.5px]">{counts.held}</span>}
           </Link>
         ))}
       </nav>
       <Flash done={q.done} error={q.error} />
       {tab === "reports" && <Reports />}
       {tab === "down" && <TakenDown />}
+      {tab === "plays" && <Plays />}
       {tab === "search" && <Search q={q.q ?? ""} />}
       {tab === "log" && <LogTab />}
     </>
@@ -97,6 +100,29 @@ async function TakenDown() {
             <b className="truncate">{g.title}</b>
             <span className="truncate text-[14px] text-ink2">{g.removedReason}</span>
             <span className="text-[13px]"><Owner g={g} /> · {g.removedSource === "reports" ? "hidden by reports" : g.removedSource === "ban" ? "creator banned" : "by an admin"} · {when(g.removedAt)}</span>
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+async function Plays() {
+  const games = await flaggedGames();
+  return (
+    <section className="flex flex-col gap-3" aria-label="Games whose plays look off">
+      <p className="text-[14px] text-ink2">Live games whose plays look off today (most plays not counting, one connection sending a lot, or a sudden spike), and games with payouts on hold. Counted plays only become payable after 7 days, so there&rsquo;s time to look.</p>
+      {games.length === 0 ? <div className="card"><p className="font-semibold">Nothing looks off.</p></div> : games.map((g) => (
+        <Link key={g.id} href={`/admin/games/${g.id}`} className="card flex items-center gap-4 !py-4 no-underline hover:border-line2">
+          <Cover id={g.id} title={g.title} cover={g.cover} previewKey={reviewKey(g.id)} mini className="h-12 w-12 shrink-0 rounded-[10px]" />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <b className="truncate">{g.title}</b>
+              {g.payoutHoldAt && <span className="pill bg-sun">Payouts on hold</span>}
+            </span>
+            {g.flags.map((f) => <span key={f.kind} className="text-[14px] text-[#8a1c14] dark:text-red">{f.detail}</span>)}
+            {g.payoutHoldReason && <span className="text-[13px] text-ink2">Hold: {g.payoutHoldReason}</span>}
+            <span className="text-[13px]"><Owner g={g} />{g.today ? ` · ${g.today.plays.toLocaleString()} plays on ${g.today.day}, ${g.today.counted.toLocaleString()} counted` : ""}</span>
           </span>
         </Link>
       ))}

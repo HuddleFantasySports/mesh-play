@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { db, schema } from "./db";
 import { GameError } from "./errors";
 import { newId } from "./games";
+import { type DayStats, NOT_COUNTED_LABEL, type NotCounted, playFlags } from "./fairplay";
 import { adminIds, REASON_MAX, shouldAutoHide, urgency } from "./moderation";
 
 // What MESH admins can do: take games down and restore them, remove cover images, ban and unban
@@ -266,7 +267,8 @@ export async function creatorForReview(userId: string) {
 export async function adminCounts() {
   const [r] = await db.select({ n: sql<number>`count(distinct ${schema.reports.gameId})::int` }).from(schema.reports).where(eq(schema.reports.status, "open"));
   const [d] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.games).where(eq(schema.games.status, "removed"));
-  return { reportedGames: r?.n ?? 0, takenDown: d?.n ?? 0 };
+  const [h] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.games).where(isNotNull(schema.games.payoutHoldAt));
+  return { reportedGames: r?.n ?? 0, takenDown: d?.n ?? 0, held: h?.n ?? 0 };
 }
 
 /** A game's code for an admin to play: the live version if it was ever published, else the newest draft. Any status. */
@@ -277,4 +279,85 @@ export async function loadForReview(gameId: string) {
   if (!version) return null;
   const [v] = await db.select({ html: schema.gameVersions.html }).from(schema.gameVersions).where(and(eq(schema.gameVersions.gameId, g.id), eq(schema.gameVersions.version, version)));
   return v ? { game: g, html: v.html, version } : null;
+}
+
+// ---------- fair play: flagged games and payout holds ----------
+
+type DayRow = { game_id: string; day: string; plays: number; counted: number; connections: number; top: number };
+
+/** Each game's live plays per UTC day over the last 8 days: how many, how many counted, and how spread across connections. */
+async function playDays(gameId?: string) {
+  const since = new Date(Date.now() - 8 * 864e5).toISOString();
+  const { rows } = await db.execute<DayRow>(sql`
+    with d as (
+      select game_id, to_char(created_at, 'YYYY-MM-DD') as day, coalesce(ip_hash, '') as ip, count(*) as n, count(*) filter (where counted) as c
+      from plays
+      where stage = 'live' and created_at >= ${since} ${gameId ? sql`and game_id = ${gameId}` : sql``}
+      group by 1, 2, 3
+    )
+    select game_id, day, sum(n)::int as plays, sum(c)::int as counted, count(*)::int as connections, max(n)::int as top
+    from d group by 1, 2`);
+  const byGame = new Map<string, DayStats[]>();
+  for (const r of rows) {
+    const list = byGame.get(r.game_id) ?? [];
+    list.push({ day: r.day, plays: Number(r.plays), counted: Number(r.counted), connections: Number(r.connections), topConnection: Number(r.top) });
+    byGame.set(r.game_id, list);
+  }
+  for (const list of byGame.values()) list.sort((a, b) => b.day.localeCompare(a.day));
+  return byGame;
+}
+
+const recentDay = (day: string | undefined) => !!day && Date.now() - Date.parse(`${day}T00:00:00Z`) < 2 * 864e5;
+
+/** Live games whose plays look off today (lib/fairplay.ts playFlags), and every game with payouts on hold. */
+export async function flaggedGames() {
+  const days = await playDays();
+  const flagged = [...days].map(([id, list]) => ({ id, days: list, flags: recentDay(list[0]?.day) ? playFlags(list) : [] })).filter((x) => x.flags.length);
+  const held = await db.select({ id: schema.games.id }).from(schema.games).where(isNotNull(schema.games.payoutHoldAt));
+  const ids = [...new Set([...flagged.map((f) => f.id), ...held.map((h) => h.id)])];
+  if (!ids.length) return [];
+  const games = await db
+    .select({ id: schema.games.id, title: schema.games.title, status: schema.games.status, cover: schema.games.cover, payoutHoldAt: schema.games.payoutHoldAt, payoutHoldReason: schema.games.payoutHoldReason, ...ownerCols })
+    .from(schema.games)
+    .leftJoin(schema.user, eq(schema.user.id, schema.games.ownerId))
+    .leftJoin(schema.creatorProfiles, eq(schema.creatorProfiles.userId, schema.games.ownerId))
+    .where(inArray(schema.games.id, ids));
+  return games
+    .map((g) => {
+      const f = flagged.find((x) => x.id === g.id);
+      return { ...g, flags: f?.flags ?? [], today: (days.get(g.id) ?? [])[0] ?? null };
+    })
+    .sort((a, b) => b.flags.length - a.flags.length || (b.today?.plays ?? 0) - (a.today?.plays ?? 0));
+}
+
+/** One game's plays over the last 8 days, its flags, and why plays didn't count, for its review page. */
+export async function playIntegrity(gameId: string) {
+  const list = (await playDays(gameId)).get(gameId) ?? [];
+  const since = new Date(Date.now() - 8 * 864e5);
+  const skipped = await db
+    .select({ reason: schema.plays.notCounted, plays: sql<number>`count(*)::int` })
+    .from(schema.plays)
+    .where(and(eq(schema.plays.gameId, gameId), eq(schema.plays.stage, "live"), eq(schema.plays.counted, false), gte(schema.plays.createdAt, since)))
+    .groupBy(schema.plays.notCounted);
+  return {
+    days: list,
+    flags: recentDay(list[0]?.day) ? playFlags(list) : [],
+    notCounted: skipped.map((r) => ({ reason: r.reason ?? "no_ticket", label: NOT_COUNTED_LABEL[(r.reason ?? "no_ticket") as NotCounted] ?? r.reason ?? "", plays: Number(r.plays) })).sort((a, b) => b.plays - a.plays),
+  };
+}
+
+/** Holds a game's payouts while MESH looks into its plays. Plays keep counting; nothing is paid for them until released. */
+export async function holdPayouts(adminId: string, gameId: string, reason: string) {
+  const why = cleanReason(reason);
+  const g = await gameRow(gameId);
+  await db.update(schema.games).set({ payoutHoldAt: new Date(), payoutHoldReason: why }).where(eq(schema.games.id, g.id));
+  await log(adminId, "payout_hold", { gameId: g.id, userId: g.ownerId }, why);
+  return { id: g.id, title: g.title };
+}
+
+export async function releasePayouts(adminId: string, gameId: string, note = "") {
+  const g = await gameRow(gameId);
+  await db.update(schema.games).set({ payoutHoldAt: null, payoutHoldReason: null }).where(eq(schema.games.id, g.id));
+  await log(adminId, "payout_release", { gameId: g.id, userId: g.ownerId }, note.trim().slice(0, REASON_MAX));
+  return { id: g.id, title: g.title };
 }

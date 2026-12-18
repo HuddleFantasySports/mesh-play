@@ -37,6 +37,9 @@ export const games = pgTable(
     reviewedAt: timestamp("reviewed_at"),
     // An admin removed an uploaded cover: the creator can still pick drawn art, not upload images.
     coverUploadsBlocked: boolean("cover_uploads_blocked").notNull().default(false),
+    // MESH is holding this game's payouts while it looks into its plays.
+    payoutHoldAt: timestamp("payout_hold_at"),
+    payoutHoldReason: text("payout_hold_reason"),
     plays: integer("plays").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -115,10 +118,18 @@ export const plays = pgTable(
     summary: text("summary"),
     durationMs: integer("duration_ms"),
     detail: jsonb("detail"),
+    // Fair play (lib/fairplay.ts): whether this play counts toward the game's plays and payouts, and why not.
+    counted: boolean("counted").notNull().default(false),
+    notCounted: text("not_counted"),
+    // The connection it came from (a salted hash, never the address) and the single-use ticket it carried.
+    ipHash: text("ip_hash"),
+    ticket: text("ticket"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [
     index("plays_game_idx").on(t.gameId, t.createdAt),
+    uniqueIndex("plays_ticket_idx").on(t.ticket),
+    index("plays_game_ip_idx").on(t.gameId, t.ipHash, t.createdAt),
     index("plays_player_idx").on(t.playerId, t.createdAt),
     // Today's standings in a game, and the home page's weekly ranking.
     index("plays_game_day_idx").on(t.gameId, t.day),

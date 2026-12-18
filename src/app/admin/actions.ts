@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
-import { allowCoverUploads, ban, dismissReports, isAdmin, removeCoverImage, restore, takeDown, unban } from "@/lib/admin";
+import { allowCoverUploads, ban, dismissReports, holdPayouts, isAdmin, releasePayouts, removeCoverImage, restore, takeDown, unban } from "@/lib/admin";
 import { GameError } from "@/lib/errors";
 import { currentUser } from "@/lib/session";
 
@@ -77,5 +77,19 @@ export async function unbanAction(form: FormData) {
   await run(form, async (a) => {
     const r = await unban(a, field(form, "userId"), field(form, "note"));
     return `Unbanned. ${r.games} game${r.games === 1 ? "" : "s"} restored.`;
+  });
+}
+
+export async function holdPayoutsAction(form: FormData) {
+  await run(form, async (a) => {
+    const r = await holdPayouts(a, field(form, "gameId"), field(form, "reason"));
+    return `Payouts for "${r.title}" are on hold.`;
+  });
+}
+
+export async function releasePayoutsAction(form: FormData) {
+  await run(form, async (a) => {
+    const r = await releasePayouts(a, field(form, "gameId"), field(form, "note"));
+    return `Released the payout hold on "${r.title}".`;
   });
 }

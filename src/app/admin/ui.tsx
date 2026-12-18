@@ -29,6 +29,8 @@ const ACTIONS: Record<string, string> = {
   allow_cover_uploads: "Allowed cover uploads",
   ban: "Banned creator",
   unban: "Unbanned creator",
+  payout_hold: "Held payouts",
+  payout_release: "Released payouts",
 };
 export const actionLabel = (a: string) => ACTIONS[a] ?? a;
 

@@ -732,6 +732,16 @@ function renderUpload(g: GameDetail, preset?: string) {
   drawOptions();
 }
 
+/** Plays that didn't count, by why, so the numbers make sense to the creator. */
+function notCountedNote(s: Stats) {
+  const total = s.notCounted.reduce((a, r) => a + r.plays, 0);
+  if (!total) return null;
+  return h("details", { class: "card stack" },
+    h("summary", { style: "cursor:pointer;font-weight:600" }, `${n(total)} play${total === 1 ? "" : "s"} didn't count`),
+    h("p", { class: "faint" }, "Plays count once per player per day for daily games, up to 10 a day for unlimited ones. Your own plays and anything that looks automated don't count."),
+    s.notCounted.map((r) => h("div", { class: "row" }, h("span", { class: "grow" }, r.label), h("b", null, n(r.plays)))));
+}
+
 function statsView(s: Stats) {
   const d = s.last90Days;
   const max = Math.max(1, ...d.days.map((x) => x.plays));
@@ -753,7 +763,8 @@ function statsView(s: Stats) {
       h("div", { class: "axis" }, h("span", null, "0%"), h("span", null, "100%"))),
     s.recent.length ? h("div", { class: "stack", style: "gap:6px" }, h("span", { class: "eyebrow" }, "Latest results"),
       s.recent.map((r) => h("div", { class: "card row", style: "padding:10px 12px" }, h("span", { class: "faint", style: "width:90px" }, r.day ?? ""), h("span", { class: "grow truncate" }, r.summary?.split("\n")[0] || "Played"), h("b", null, r.maxScore ? `${r.score}/${r.maxScore}` : r.score ?? "")))) : null,
-    h("p", { class: "faint" }, `Stats cover public plays. Your ${n(s.testPlays)} test play${s.testPlays === 1 ? "" : "s"} in MESH Studio are kept separate.`),
+    notCountedNote(s),
+    h("p", { class: "faint" }, `Stats cover public plays that count. Your ${n(s.testPlays)} test play${s.testPlays === 1 ? "" : "s"} in MESH Studio are kept separate.`),
   );
 }
 

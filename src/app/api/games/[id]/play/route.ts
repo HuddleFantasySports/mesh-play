@@ -3,6 +3,7 @@ import { historyFor, PLAYER_ID, recordPlay } from "@/lib/plays";
 import { CORS, json, preflight } from "@/lib/cors";
 import { clientIp, connectionHash } from "@/lib/moderation-keys";
 import { limitResponse } from "@/lib/ratelimit";
+import { auth } from "@/lib/auth";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const body = z.object({
@@ -16,6 +17,7 @@ const body = z.object({
   summary: z.string().max(280).optional(),
   durationMs: z.number().int().min(0).max(86_400_000).optional(),
   detail: z.unknown().optional(),
+  ticket: z.string().max(200).optional(),
 });
 
 // Called by the page around a game (the play page or MESH Studio) when a round finishes.
@@ -28,7 +30,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const limited = (await limitResponse("playIp", ip, CORS)) ?? (p.playerId ? await limitResponse("playPlayer", `${id}:${p.playerId}`, CORS) : null);
   if (limited) return limited;
   const detail = p.detail !== undefined && JSON.stringify(p.detail).length <= 4000 ? p.detail : undefined;
-  const ok = await recordPlay(id, { ...p, detail });
+  // A signed-in creator's plays of their own game don't count, so check who's playing when there's a session.
+  const cookie = req.headers.get("cookie") ?? "";
+  const userId = p.stage === "live" && cookie.includes("better-auth.session_token")
+    ? ((await auth.api.getSession({ headers: req.headers }).catch(() => null))?.user.id ?? null)
+    : null;
+  const ok = await recordPlay(id, { ...p, detail }, { ipHash: ip, userId });
   return json({ ok }, { status: ok ? 200 : 404 });
 }
 
