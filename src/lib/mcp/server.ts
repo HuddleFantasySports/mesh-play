@@ -157,13 +157,27 @@ export function mcpHandlerFor(userId: string) {
             keyField: z.string().max(40).optional().describe('Field that identifies a row; for daily data, the date field (default "date")'),
             description: z.string().max(200).optional(),
             batchId: z.string().max(40).optional(),
+            totalRows: z.number().int().min(1).max(100000).optional().describe("With batchId: how many rows the whole batch will have, so MESH Studio can show progress"),
             note: z.string().max(120).optional(),
           }),
                   },
         async (input) =>
           studioRun(async () => {
-            const saved = await saveData(userId, input);
+            const { totalRows, ...data } = input;
+            const saved = await saveData(userId, data);
             const warnings = saved.report.issues.map((i) => i.text);
+            if (totalRows && input.batchId && saved.report.rows < totalRows) {
+              return toStudio(userId, `Saved ${saved.report.rows} of ${totalRows} rows of "${saved.name}" so far. Send the next batch with the same batchId.`, {
+                view: "progress",
+                title: `Loading ${saved.name}`,
+                steps: [
+                  { label: "Gathering rows", status: "done" },
+                  { label: "Saving and checking rows", status: "doing", detail: `${saved.report.rows} / ${totalRows}` },
+                ],
+                estimateSeconds: null,
+                rows: { done: saved.report.rows, total: totalRows },
+              });
+            }
             return toStudio(
               userId,
               `Saved "${saved.name}" version ${saved.version}: ${saved.report.rows} rows${saved.report.days ? `, daily ${saved.report.days.first} to ${saved.report.days.last}` : ""}.` +
@@ -281,6 +295,28 @@ export function mcpHandlerFor(userId: string) {
               { view: "start", idea: idea ?? null, games },
             );
           }),
+      );
+
+      server.registerTool(
+        "show_progress",
+        {
+          title: "MESH Studio · Progress",
+          description:
+            "Show the creator what you're working on in MESH Studio while you do something that takes a while: gathering data, writing or changing a game. " +
+            "Call it before the long step and again as steps finish. List the steps in order, each done, doing or todo. Cheap: no reply needed.",
+          inputSchema: z.object({
+            title: z.string().min(2).max(60).describe('e.g. "Building QB Guess"'),
+            steps: z.array(z.object({
+              label: z.string().min(2).max(60),
+              status: z.enum(["done", "doing", "todo"]),
+              detail: z.string().max(40).optional().describe('e.g. "60 days" or "2 of 3"'),
+            })).min(1).max(6),
+            estimateSeconds: z.number().int().min(5).max(900).optional().describe("Roughly how long is left, if you know"),
+          }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ title, steps, estimateSeconds }) =>
+          studioRun(() => toStudio(userId, "Shown in MESH Studio. Carry on.", { view: "progress", title, steps, estimateSeconds: estimateSeconds ?? null })),
       );
 
       server.registerTool(

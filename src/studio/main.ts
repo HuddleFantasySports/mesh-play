@@ -1,7 +1,7 @@
 // MESH Studio: the MESH app inside the creator's AI chat. start_game opens it once and every later
 // MESH step (questions, plan, build, data, publishing, stats) shows up in that same window.
 import { App } from "@modelcontextprotocol/ext-apps";
-import type { DataRows, GameDetail, GameListItem, Question, SavedData, Stats, StudioPayload, Version } from "./types";
+import type { DataRows, GameDetail, GameListItem, Progress, Question, SavedData, Stats, StudioPayload, Version } from "./types";
 import type { Check } from "../lib/checks";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
 import { coverColors } from "../lib/cover";
@@ -53,7 +53,20 @@ const root = document.getElementById("root")!;
 const shell = h("div", { class: "mesh" });
 const top = h("div", { class: "top" });
 const body = h("div", { class: "body" });
-shell.append(top, body);
+// Where the creator is in making a game, shown under the header.
+type Stage = "Idea" | "Plan" | "Data" | "Build" | "Test" | "Live";
+const STAGES: Stage[] = ["Idea", "Plan", "Data", "Build", "Test", "Live"];
+let stage: Stage = "Idea";
+const rail = h("ol", { class: "journey", "aria-label": "Steps" });
+rail.hidden = true;
+function setStage(next: Stage | null) {
+  rail.hidden = !next;
+  if (!next) return;
+  stage = next;
+  const at = STAGES.indexOf(next);
+  rail.replaceChildren(...STAGES.map((x, i) => h("li", { class: i < at ? "done" : i === at ? "now" : "", "aria-current": i === at ? "step" : undefined }, x)));
+}
+shell.append(top, rail, body);
 root.append(shell);
 
 let accountLabel = "";
@@ -68,7 +81,9 @@ function renderTop() {
       : null,
   ));
 }
+let workTimer: ReturnType<typeof setInterval> | undefined;
 function show(...children: Child[]) {
+  clearInterval(workTimer);
   body.replaceChildren(...(children.flat(Infinity as 1) as Node[]).filter(Boolean).map((c) => (c instanceof Node ? c : document.createTextNode(String(c)))));
   fit();
 }
@@ -132,14 +147,39 @@ function tellChat(note: string) {
   const text = `Done by the creator in MESH Studio (no reply needed):\n${doneHere.slice(-8).map((n) => `- ${n}`).join("\n")}`;
   app.updateModelContext({ content: [{ type: "text", text }] }).catch(() => {});
 }
-async function ask(text: string) {
+/** What the creator just asked for, so the working screen can say what's happening and how long it usually takes. */
+type Work = { stage: Stage; title: string; steps: string[]; estimate: number; said?: string };
+const WORK = {
+  idea: (said: string): Work => ({ stage: "Idea", title: "Shaping your idea", steps: ["Reading your idea", "Picking what to ask you"], estimate: 20, said }),
+  answers: (said: string): Work => ({ stage: "Plan", title: "Drafting your plan", steps: ["Reading your answers", "Working out the data it needs", "Writing the plan"], estimate: 30, said }),
+  build: (title: string): Work => ({ stage: "Build", title: `Building ${title}`, steps: ["Gathering the game's data", "Writing the game code", "Running MESH build checks", "Preparing your test play"], estimate: 120 }),
+  change: (title: string, said: string): Work => ({ stage: "Build", title: `Updating ${title}`, steps: ["Reading your change", "Writing the new version", "Running MESH build checks"], estimate: 75, said }),
+  data: (title: string, said: string): Work => ({ stage: "Data", title: `Loading data for ${title}`, steps: ["Gathering rows", "Saving and checking every row"], estimate: 60, said }),
+  fix: (title: string): Work => ({ stage: "Build", title: `Fixing ${title}`, steps: ["Finding the problem", "Writing the fix", "Running MESH build checks"], estimate: 75 }),
+  plan: (title: string, said: string): Work => ({ stage: "Plan", title: `Changing the plan for ${title}`, steps: ["Reading your change", "Rewriting the plan"], estimate: 25, said }),
+};
+async function ask(text: string, work: Work = { stage, title: "Working on it", steps: ["Reading your message"], estimate: 30 }) {
   try {
     const r = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
     if (r.isError) return toast("Type your request in the chat instead.");
   } catch {
     /* the host may still deliver it */
   }
-  working();
+  working(work);
+}
+/** A box in MESH Studio for the creator to say what they want, instead of typing in the chat. */
+function askBox(heading: string, placeholder: string, back: () => void, send: (said: string) => void) {
+  stopPreview?.();
+  const box = h("textarea", { rows: 3, maxlength: 600, placeholder, "aria-label": heading }) as HTMLTextAreaElement;
+  const go = btn("Send", () => { const t = box.value.trim(); if (t) send(t); }, "btn primary", { disabled: true });
+  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); });
+  show(
+    h("div", { class: "row" }, btn("← Back", back, "btn small")),
+    h("h1", null, heading),
+    h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)),
+  );
+  box.focus();
 }
 async function open(url: string) {
   try {
@@ -260,7 +300,7 @@ function preview(g: GameDetail) {
         overlay.replaceChildren(h("div", { class: "stack", style: "align-items:center" },
           h("h3", null, "The preview didn't start here"),
           h("p", { class: "faint" }, "Open it in your browser instead, or ask for a fix."),
-          h("div", { class: "actions" }, btn("Open preview", () => open(g.preview), "btn primary"), btn("Ask for a fix", () => ask(`My MESH game "${g.title}" doesn't start in the preview. Please find and fix the problem.`)))));
+          h("div", { class: "actions" }, btn("Open preview", () => open(g.preview), "btn primary"), btn("Ask for a fix", () => ask(`My MESH game "${g.title}" doesn't start in the preview. Please find and fix the problem.`, WORK.fix(g.title))))));
       }, 9000);
     } catch {
       overlay.replaceChildren(h("div", { class: "stack", style: "align-items:center" }, h("h3", null, "Couldn't load the preview"), btn("Try again", load, "btn primary")));
@@ -310,8 +350,7 @@ function renderStart(idea: string | null, games: GameListItem[]) {
   async function send() {
     const text = box.value.trim();
     if (!text) return;
-    show(h("h1", null, "Your game"), sentNote(text));
-    await ask(`Here's the game I want to build: ${text}`);
+    await ask(`Here's the game I want to build: ${text}`, WORK.idea(text));
   }
   show(
     h("h1", null, "What kind of game are you looking to build?"),
@@ -357,7 +396,7 @@ function renderQuestions(intro: string | null, questions: Question[]) {
     if (!ready()) return;
     const lines = questions.map((q) => `- ${q.question} ${answers.get(q.id)!.trim()}`);
     show(h("h1", null, "Thanks"), h("div", { class: "card stack sent" }, h("p", { class: "eyebrow" }, "Sent to the chat"), questions.map((q) => h("p", null, h("span", { class: "faint" }, q.question + " "), h("b", null, answers.get(q.id)!.trim()))), h("p", { class: "faint" }, "MESH is putting your plan together. It opens below.")));
-    await ask(`My answers:\n${lines.join("\n")}`);
+    await ask(`My answers:\n${lines.join("\n")}`, WORK.answers(lines.join(" · ")));
   }
   show(
     h("p", { class: "eyebrow" }, "A few quick choices"),
@@ -387,8 +426,8 @@ function renderPlan(g: GameDetail) {
           got ? h("span", { class: "pill live" }, `${n(got.rows)} rows`) : btn("Upload", () => renderUpload(g, d.name), "btn small"));
       })) : null,
     h("div", { class: "actions" },
-      btn(g.built ? "Open game" : "Build it", () => (g.built ? studio({ action: "game", gameId: g.id }).catch((e) => failure(e.message)) : ask(`Build "${g.title}" from the plan.`)), "btn primary"),
-      btn("Change the plan", () => ask(`Change the plan for "${g.title}": `))),
+      btn(g.built ? "Open game" : "Build it", () => (g.built ? studio({ action: "game", gameId: g.id }).catch((e) => failure(e.message)) : ask(`Build "${g.title}" from the plan.`, WORK.build(g.title))), "btn primary"),
+      btn("Change the plan", () => askBox("What should change in the plan?", "e.g. Make it weekly, add a hint after two wrong guesses", () => renderPlan(g), (t) => ask(`Change the plan for "${g.title}" (gameId ${g.id}): ${t}`, WORK.plan(g.title, t))))),
   );
 }
 
@@ -402,7 +441,7 @@ function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: 
   if (tab === "play") {
     content = g.built
       ? h("div", { class: "stack" }, preview(g), opts.checks ? checksReport(opts.checks) : null)
-      : h("div", { class: "card stack" }, h("h3", null, "Not built yet"), h("p", { class: "muted" }, "Once the plan looks right, MESH Studio builds the game and you can test it here."), btn("Build it", () => ask(`Build "${g.title}" from the plan.`), "btn primary"));
+      : h("div", { class: "card stack" }, h("h3", null, "Not built yet"), h("p", { class: "muted" }, "Once the plan looks right, MESH Studio builds the game and you can test it here."), btn("Build it", () => ask(`Build "${g.title}" from the plan.`, WORK.build(g.title)), "btn primary"));
   } else if (tab === "data") content = opts.rows ? rowsView(g, opts.rows) : dataList(g);
   else if (tab === "plays") content = opts.stats ? statsView(opts.stats) : h("div", { class: "shimmer", style: "height:200px" });
   else content = opts.versions ? versionsView(g, opts.versions) : h("div", { class: "shimmer", style: "height:200px" });
@@ -424,7 +463,7 @@ function publishBar(g: GameDetail) {
       ? btn("Publish changes", () => renderPublish(g), "btn go")
       : btn("Live and up to date", () => {}, "btn go", { disabled: true });
   return h("div", { class: "actions" }, primary,
-    btn("Ask for changes", () => ask(`Change "${g.title}": `)),
+    btn("Ask for changes", () => askBox(`What should change in ${g.title}?`, "e.g. Bigger buttons, a timer, team logos next to names", () => renderGame(g), (t) => ask(`Change "${g.title}" (gameId ${g.id}): ${t}`, WORK.change(g.title, t)))),
     live ? btn("Copy play link", () => copy(g.play, "Play link copied")) : null);
 }
 
@@ -437,7 +476,7 @@ function dataList(g: GameDetail) {
           h("div", { class: "grow" }, h("div", { style: "font-weight:700" }, d.name), h("div", { class: "faint truncate" }, d.description || (d.release === "daily" ? "One row per day" : "All rows available"))),
           h("div", { style: "text-align:right" }, h("div", { style: "font-weight:700" }, `${n(d.rows)} rows`),
             h("div", { class: "faint" }, d.live === d.version ? "Live" : d.live ? `Draft v${d.version} · live v${d.live}` : `Draft v${d.version}`))))),
-    h("div", { class: "actions" }, btn("Upload a file", () => renderUpload(g), "btn primary"), btn("Ask for data", () => ask(`Add data to "${g.title}": `))),
+    h("div", { class: "actions" }, btn("Upload a file", () => renderUpload(g), "btn primary"), btn("Ask for data", () => askBox("What data should MESH add?", "e.g. 60 more days of puzzles, all 32 teams, players since 2000", () => renderGame(g, { tab: "data" }), (t) => ask(`Add data to "${g.title}" (gameId ${g.id}): ${t}`, WORK.data(g.title, t))))),
   );
 }
 
@@ -457,7 +496,7 @@ function rowsView(g: GameDetail, d: DataRows) {
       h("span", { class: "faint grow" }, `Rows ${n(d.offset + 1)}–${n(d.offset + d.rows.length)} of ${n(d.rowCount)}`),
       btn("Previous", () => page(Math.max(0, d.offset - 25)), "btn small", { disabled: d.offset === 0 }),
       btn("Next", () => page(d.offset + 25), "btn small", { disabled: d.offset + d.rows.length >= d.rowCount })),
-    h("div", { class: "actions" }, btn("Upload new rows", () => renderUpload(g, d.name), "btn primary"), btn("Ask to edit", () => ask(`Edit the "${d.name}" data in "${g.title}": `))),
+    h("div", { class: "actions" }, btn("Upload new rows", () => renderUpload(g, d.name), "btn primary"), btn("Ask to edit", () => askBox(`What should change in ${d.name}?`, "e.g. Fix the 2009 rows, swap March 3 and 4", () => renderGame(g, { tab: "data" }), (t) => ask(`Edit the "${d.name}" data in "${g.title}" (gameId ${g.id}): ${t}`, WORK.data(g.title, t))))),
   );
 }
 
@@ -492,7 +531,7 @@ function renderSavedData(g: GameDetail, s: SavedData) {
     })()) : null,
     h("p", { class: "faint" }, live ? "Players still see the live data until you publish this change." : "This data goes live with the game when you publish."),
     h("div", { class: "actions" },
-      g.built ? btn(live ? "Publish changes" : "Test the game", () => (live ? renderPublish(g) : renderGame(g)), live ? "btn go" : "btn primary") : btn("Build the game", () => ask(`Build "${g.title}" from the plan.`), "btn primary"),
+      g.built ? btn(live ? "Publish changes" : "Test the game", () => (live ? renderPublish(g) : renderGame(g)), live ? "btn go" : "btn primary") : btn("Build the game", () => ask(`Build "${g.title}" from the plan.`, WORK.build(g.title)), "btn primary"),
       btn("View all data", () => renderGame(g, { tab: "data" }))),
   );
 }
@@ -548,7 +587,7 @@ function renderUpload(g: GameDetail, preset?: string) {
     const parts = batches(parsed.rows);
     const batchId = "b" + Date.now().toString(36);
     let sent = 0;
-    const progress = () => show(h("p", { class: "eyebrow" }, "Uploading"), h("h1", null, name), h("div", { class: "card" }, stepsList([
+    const progress = () => show(h("p", { class: "eyebrow" }, "Uploading"), h("h1", null, name), h("div", { class: "card stack" }, progressBar(sent / Math.max(1, parsed!.rows.length)).el, stepsList([
       { label: `Read ${fileName}`, state: "done", meta: `${n(parsed!.rows.length)} rows` },
       { label: "Sending rows to MESH", state: sent < parsed!.rows.length ? "doing" : "done", meta: `${n(sent)} / ${n(parsed!.rows.length)}` },
       { label: "Checking every row", state: sent < parsed!.rows.length ? "todo" : "doing" },
@@ -663,7 +702,16 @@ function renderPublished(g: GameDetail) {
 
 // ---------- routing ----------
 function render(p: StudioPayload) {
+  if (p.view === "progress") {
+    if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
+    const t = p.title.toLowerCase();
+    setStage(p.rows || /data|load|row|puzzle|gather/.test(t) ? "Data" : /build|updat|fix|writ|code|check/.test(t) ? "Build" : /plan/.test(t) ? "Plan" : stage);
+    return renderWorking(p);
+  }
   lastShown = p;
+  workStart = 0;
+  currentWork = null;
+  setStage(stageFor(p));
   if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
   switch (p.view) {
     case "start": return renderStart(p.idea, p.games);
@@ -677,6 +725,22 @@ function render(p: StudioPayload) {
     case "stats": return renderGame(p.game, { tab: "plays", stats: p.stats });
     case "rows": return renderGame(p.game, { tab: "data", rows: p.dataset });
     case "versions": return renderGame(p.game, { tab: "versions", versions: p.versions });
+  }
+}
+
+function stageFor(p: StudioPayload): Stage | null {
+  switch (p.view) {
+    case "start": case "questions": return "Idea";
+    case "plan": return "Plan";
+    case "data": return "Data";
+    case "publish": return "Test";
+    case "published": return "Live";
+    case "game": case "stats": case "rows": case "versions": {
+      const g = p.game;
+      if (!g.built) return "Plan";
+      return g.status === "published" && !g.changes.codeChanged && !g.changes.dataChanges.length ? "Live" : "Test";
+    }
+    default: return null;
   }
 }
 
@@ -721,20 +785,56 @@ function moved() {
   stopPreview?.();
   show(h("div", { class: "card stack" }, h("h3", null, "MESH Studio moved"), h("p", { class: "muted" }, "It's open in a newer window further down the chat. Carry on there.")));
 }
-/** Shown after the creator answers, until the next MESH step lands in this window. */
-function working() {
+/** Shown after the creator asks for something, until the next MESH step lands in this window. */
+let workStart = 0;
+let currentWork: Work | null = null;
+function working(work: Work) {
   lastActive = Date.now();
   if (!win) return;
-  const back = lastShown;
-  stopPreview?.();
-  show(
-    h("p", { class: "eyebrow" }, "Working"),
-    h("h1", null, "On it"),
-    h("p", { class: "muted" }, "This window updates by itself when the next step is ready."),
-    h("div", { class: "shimmer", style: "height:160px" }),
-    back ? h("div", { class: "actions" }, btn("Back", () => render(back))) : null,
-  );
+  currentWork = work;
+  workStart = Date.now();
+  setStage(work.stage);
+  renderWorking({ title: work.title, steps: work.steps.map((label, i) => ({ label, status: i === 0 ? "doing" : "todo" })), estimateSeconds: work.estimate });
   schedulePoll(800);
+}
+const about = (sec: number) => (sec <= 45 ? "under a minute" : sec <= 90 ? "about a minute" : `about ${Math.round(sec / 60)} minutes`);
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+function progressBar(frac: number) {
+  const fill = h("i", { style: `width:${Math.round(frac * 100)}%` });
+  return { el: h("div", { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(frac * 100)) }, fill), set: (f: number) => { fill.style.width = `${Math.round(f * 100)}%`; fill.parentElement?.setAttribute("aria-valuenow", String(Math.round(f * 100))); } };
+}
+/** The working screen: what's happening, a timer, roughly how long is left, and the steps as the AI reports them. */
+function renderWorking(p: Progress) {
+  stopPreview?.();
+  if (!workStart) workStart = Date.now();
+  const est = p.estimateSeconds ?? currentWork?.estimate ?? 60;
+  const back = lastShown;
+  const done = p.steps.filter((x) => x.status === "done").length;
+  const stepFrac = p.steps.length ? (done + 0.5 * p.steps.filter((x) => x.status === "doing").length) / p.steps.length : 0;
+  const bar = progressBar(0);
+  const left = h("span", { class: "grow" });
+  const time = h("span", { class: "num faint" });
+  const tick = () => {
+    const t = (Date.now() - workStart) / 1000;
+    const frac = p.rows ? p.rows.done / Math.max(1, p.rows.total) : Math.min(0.95, Math.max(stepFrac, 1 - Math.exp((-1.2 * t) / est)));
+    bar.set(frac);
+    time.textContent = clock(t);
+    const rem = est - t;
+    left.textContent = p.rows ? `${n(p.rows.done)} of ${n(p.rows.total)} rows` : t > est * 2 ? "Taking longer than usual. Big games can take a few minutes." : rem < 15 ? "Almost done" : rem < 60 ? "Less than a minute left" : `About ${Math.round(rem / 60)} min left`;
+  };
+  show(
+    h("p", { class: "eyebrow" }, "Working · usually " + about(est)),
+    h("h1", null, p.title),
+    currentWork?.said && currentWork.title === p.title ? h("p", { class: "muted said" }, `“${currentWork.said}”`) : null,
+    h("div", { class: "card stack" },
+      bar.el,
+      h("div", { class: "row" }, left, time),
+      stepsList(p.steps.map((x) => ({ label: x.label, state: x.status, meta: x.detail })))),
+    h("p", { class: "faint" }, "You can leave this open. It updates by itself when the next step is ready."),
+    back ? h("div", { class: "actions" }, btn("Back", () => render(back), "btn small")) : null,
+  );
+  tick();
+  workTimer = setInterval(tick, 1000);
 }
 
 app.ontoolresult = (r) => {

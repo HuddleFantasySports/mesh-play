@@ -84,7 +84,12 @@ export type SavedData = { name: string; version: number; live: number | null; ad
 /** A question MESH Studio asks the creator for the AI, with choices to tap. */
 export type Question = { id: string; question: string; options: string[]; other: boolean };
 
+/** A step of work the AI reports while it's busy, shown live in MESH Studio. */
+export type ProgressStep = { label: string; status: "done" | "doing" | "todo"; detail?: string };
+export type Progress = { title: string; steps: ProgressStep[]; estimateSeconds: number | null; rows?: { done: number; total: number } | null };
+
 export type StudioPayload =
+  | ({ view: "progress"; account: Account } & Progress)
   | { view: "start"; account: Account; idea: string | null; games: GameListItem[] }
   | { view: "questions"; account: Account; intro: string | null; questions: Question[] }
   | { view: "home"; account: Account; games: GameListItem[] }

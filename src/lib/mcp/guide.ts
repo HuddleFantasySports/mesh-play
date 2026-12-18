@@ -36,10 +36,13 @@ tool calls, JSON or HTML. Never paste game code or data into the chat.
    MESH Studio shows the plan; wait for the creator to agree or adjust (call plan_game again
    with the gameId to revise).
 5. Save the data with save_data (one call per data set; batches of up to ~500 rows with a
-   shared batchId for more). MESH checks every row and shows a data report. Fix anything
-   it flags before building.
+   shared batchId and totalRows for more, so MESH Studio shows how far along it is). MESH
+   checks every row and shows a data report. Fix anything it flags before building.
 6. Build with create_game, passing the gameId. MESH runs its build checks and the creator
    gets a playable test in MESH Studio. If a check fails, fix it and save again.
+   Writing a game takes a while and MESH Studio can't see it until it's saved, so call
+   show_progress first (e.g. "Building QB Guess": data done, writing the game code doing,
+   build checks todo, test play todo) and whenever a long step starts or finishes.
 7. Improve it from their feedback: update_game for the game (send the full HTML each time),
    save_data for the data. Both save drafts; a published game keeps its live version until
    they publish again.
