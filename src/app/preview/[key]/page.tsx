@@ -15,11 +15,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ key: s
   const state = game.status === "published" ? (game.publishedVersion === version ? "Live" : "Unpublished changes") : "Draft";
   return (
     <GameStage
-      gameId={game.id}
       title={game.title}
-      cover={game.cover}
-      previewKey={key}
-      description={game.description}
       label={`Preview · v${version}`}
       banner={
         <div className="flex shrink-0 items-center gap-3 bg-sun px-4 py-2 text-sm font-bold text-ink">

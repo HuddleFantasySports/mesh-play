@@ -18,12 +18,12 @@ export default async function AgePage({ searchParams }: { searchParams: Promise<
   // Just told they're too young (their account is gone): say so here instead of sending them to sign in.
   if (!u && (await cookies()).get(AGE_BLOCK_COOKIE)?.value === "1") {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-8">
+      <main className="grid min-h-dvh place-items-center px-4 py-8">
+        <div className="auth9 flex flex-col gap-4" role="status">
         <Logo />
-        <div className="card flex flex-col gap-4 !rounded-[28px] !p-7" role="status">
-          <h1 className="d text-[30px]">Thanks for checking</h1>
+          <h1>Thanks for checking</h1>
           <p className="text-ink2">{UNDER_AGE_MESSAGE}</p>
-          <Link href="/" className="btn self-start">Play games</Link>
+          <Link href="/" className="btn self-center">Play games</Link>
         </div>
       </main>
     );
@@ -31,11 +31,11 @@ export default async function AgePage({ searchParams }: { searchParams: Promise<
   if (!u) redirect(`/login?next=${encodeURIComponent(`/age?next=${encodeURIComponent(next)}`)}`);
   if (await hasAge(u.id)) redirect(next);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-8">
+    <main className="grid min-h-dvh place-items-center px-4 py-8">
+      <div className="auth9 flex flex-col gap-5">
       <Logo />
-      <div className="card flex flex-col gap-5 !rounded-[28px] !p-7">
         <div className="flex flex-col gap-2">
-          <h1 className="d text-[34px]">One more thing</h1>
+          <h1>One more thing</h1>
           <p className="text-ink2">MESH asks every creator for their birth month and year. It&rsquo;s only used to check age, and nobody else sees it.</p>
         </div>
         <AgeForm next={next} />

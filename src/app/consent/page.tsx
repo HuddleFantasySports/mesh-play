@@ -35,11 +35,11 @@ export default function ConsentPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-4 py-8">
+    <main className="grid min-h-dvh place-items-center px-4 py-8">
+      <div className="auth9 flex flex-col gap-5">
       <Logo />
-      <div className="card flex flex-col gap-5 !rounded-[28px] !p-7">
       <div className="flex flex-col gap-2">
-        <h1 className="d text-[34px]">Connect your AI</h1>
+        <h1>Connect your AI</h1>
         <p className="text-ink2">
           Your AI app is asking to build games in your MESH account. It can create drafts, update your games and publish
           them when you tell it to. You can disconnect any time.
@@ -53,8 +53,8 @@ export default function ConsentPage() {
       )}
       {error && <p role="alert" className="rounded-[14px] bg-[#ffe1de] px-3.5 py-2.5 text-sm font-semibold text-[#8a1c14]">{error}</p>}
       <div className="flex flex-col gap-2">
-        <button disabled={busy} onClick={() => decide(true)} className="btn btn-lime !h-14 text-base">Allow</button>
-        <button disabled={busy} onClick={() => decide(false)} className="btn btn-soft !h-14 text-base">Cancel</button>
+        <button disabled={busy} onClick={() => decide(true)} className="btn btn-lime !h-[49px]">Allow</button>
+        <button disabled={busy} onClick={() => decide(false)} className="btn btn-soft !h-[49px]">Cancel</button>
       </div>
       </div>
     </main>

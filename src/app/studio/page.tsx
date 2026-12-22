@@ -55,10 +55,10 @@ export default async function StudioHome({ searchParams }: { searchParams: Promi
               ["Live games", o.live, `${o.drafts} ${o.drafts === 1 ? "draft" : "drafts"}`, "bg-lilac"],
               ["All-time plays", o.allTimePlays, "every live game", "bg-card"],
             ].map(([l, v, s, bg]) => (
-              <div key={String(l)} className={`flex flex-col gap-1 rounded-[22px] p-5 ${bg}`}>
+              <div key={String(l)} className={`flex flex-col gap-1 rounded-[22px] p-5 ${bg}${bg === "bg-card" ? "" : " text-[#12312b]"}`}>
                 <b className="text-sm">{l}</b>
                 <b className="d text-[clamp(30px,3.4vw,40px)] tabular-nums">{Number(v).toLocaleString()}</b>
-                <span className="text-[13px] font-semibold text-ink2">{s}</span>
+                <span className={`text-[13px] font-semibold ${bg === "bg-card" ? "text-ink2" : "opacity-75"}`}>{s}</span>
               </div>
             ))}
           </section>

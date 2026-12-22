@@ -13,10 +13,10 @@ export function MyGames({ lineup }: { lineup: HomeGame[] }) {
   if (!rec)
     return (
       <>
-        <div className="card flex flex-col items-start gap-3">
-          <span className="d text-[26px]">Nothing played yet</span>
-          <span className="text-ink2">Play any MESH game and your streak and scores show up here.</span>
-          <Link href="/" className="btn">Find a game</Link>
+        <div className="empty8">
+          <h2 className="h2">Play your first game</h2>
+          <p>Your streak and scores show up here.</p>
+          <Link href="/play" className="btn btn-lime">Play</Link>
         </div>
         <LineupProgress lineup={lineup} rec={null} />
       </>
@@ -24,7 +24,7 @@ export function MyGames({ lineup }: { lineup: HomeGame[] }) {
   const o = rec.overall;
   return (
     <>
-      <section className="grid gap-4 md:grid-cols-[auto_1fr]" aria-label="Your record on MESH">
+      <section className="grid gap-4 lg:grid-cols-[auto_1fr]" aria-label="Your record on MESH">
         <Streak overall={o} />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
@@ -33,7 +33,7 @@ export function MyGames({ lineup }: { lineup: HomeGame[] }) {
             ["Best streak", o.streak.best, o.streak.best === 1 ? "day" : "days"],
             ["Days played", o.daysPlayed, "all time"],
           ].map(([l, v, u]) => (
-            <span key={l} className="card flex flex-col !px-4 !py-3">
+            <span key={l} className="card flex flex-col !rounded-[20px] !px-5 !py-4">
               <span className="text-xs font-bold text-ink2">{l}</span>
               <b className="d text-[28px] tabular-nums">{v}</b>
               <span className="text-xs font-semibold text-ink2">{u}</span>

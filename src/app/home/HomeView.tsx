@@ -4,96 +4,80 @@ import { useMemo, useState } from "react";
 import type { HomeGame } from "@/lib/home";
 import { SPORT_LABEL, SPORTS, type Sport } from "@/lib/sport";
 import { Cover } from "../Cover";
-import { GameTile, tileLine } from "../GameTile";
-import { SiteHeader } from "../SiteHeader";
-import { StreakBox, TodayLabel, WeekCard } from "./Today";
+import { coverTone, GameTile } from "../GameTile";
+import { Icon } from "../icons";
+import { Deck } from "./Deck";
 
 type Creator = { handle: string; bio: string; games: number; players: number };
-type Sections = { lineup: HomeGame[]; popular: HomeGame[]; fresh: HomeGame[] };
+type Sections = { top: HomeGame[]; lineup: HomeGame[]; popular: HomeGame[]; fresh: HomeGame[] };
 
-/** The home page: sport tabs, today's featured game, then rows of covers. Tabs filter every row. */
-export function HomeView({ s, creators }: { s: Sections; creators: Creator[] }) {
+/** The home page, as in V9: what MESH is with a deck of cards, then rows of games filtered by sport. */
+export function HomeView({ s, all, creators }: { s: Sections; all: HomeGame[]; creators: Creator[] }) {
   const [sport, setSport] = useState<Sport | "all">("all");
-  const all = useMemo(() => [...s.lineup, ...s.popular, ...s.fresh], [s]);
-  const present = SPORTS.filter((x) => all.some((g) => g.sport === x));
-  const tabs: (Sport | "all")[] = present.length ? ["all", ...present, ...(all.some((g) => !g.sport || g.sport === "other") ? (["other"] as const) : [])] : [];
-  const keep = (list: HomeGame[]) => (sport === "all" ? list : list.filter((g) => (g.sport ?? "other") === sport));
-  const lineup = keep(s.lineup);
-  const popular = keep(s.popular);
-  const fresh = keep(s.fresh);
-  const hero = lineup[0] ?? popular[0] ?? null;
+  const present = useMemo(() => ([...SPORTS, "other"] as Sport[]).filter((x) => all.some((g) => (g.sport ?? "other") === x)), [all]);
   const rows = [
-    { id: "today", title: sport === "all" ? "Today" : `${SPORT_LABEL[sport]} today`, games: lineup.filter((g) => g !== hero) },
-    { id: "popular", title: "Everyone is playing", games: popular.filter((g) => g !== hero), ranked: true },
-    { id: "fresh", title: "New this week", games: fresh.filter((g) => g !== hero) },
+    { id: "today", title: "Daily games", games: s.lineup },
+    { id: "fresh", title: "New this week", games: s.fresh },
+    ...present.filter((x) => x !== "other").map((x) => ({ id: x, title: SPORT_LABEL[x], games: all.filter((g) => g.sport === x) })).filter((r) => r.games.length > 1),
   ].filter((r) => r.games.length > 0);
 
-  const tabBar = tabs.length > 1 && (
-    <div role="tablist" aria-label="Sport" className="flex h-full gap-5">
-      {tabs.map((t) => (
-        <button key={t} type="button" role="tab" aria-selected={sport === t} onClick={() => setSport(t)}
-          className={`h-full shrink-0 text-[15px] font-semibold ${sport === t ? "text-ink shadow-[inset_0_-2px_0_var(--color-ink)]" : "text-ink2 hover:text-ink"}`}>
-          {t === "all" ? "All" : SPORT_LABEL[t]}
-        </button>
-      ))}
-    </div>
-  );
-
   return (
-    <>
-      <SiteHeader tabs={tabBar || undefined} />
-      <main className="mx-auto flex max-w-[1280px] flex-col gap-12 px-4 pb-4 pt-7 md:px-7">
-        {!hero ? (
-          <section className="flex flex-col gap-5 border-b border-line pb-10">
-            <span className="eyebrow"><TodayLabel /></span>
-            <h1 className="d text-[clamp(56px,9vw,120px)]">{all.length ? "Nothing here yet" : "Sports games anyone can build"}</h1>
-            <p className="max-w-xl text-lg text-ink2">{all.length ? "No games for this sport today. Try another tab." : "Play in seconds, no account needed. Have an idea? Describe it to your AI and it builds the game on MESH."}</p>
-            {!all.length && <span><Link href="/build" className="btn btn-lime">Build the first one</Link></span>}
-          </section>
+    <main className="overflow-x-clip pb-6">
+      <section className="intro7">
+        <div className="message7">
+          <h1>Sports games.<br />Made by you.</h1>
+          <p>Play and build with MESH. Describe a sports game to your AI and we host it for you. Invite friends or publish it for everyone to play.</p>
+          <div className="buttons7">
+            <Link className="btn btn-lime" href="/build"><Icon n="build" size={16} />Build a game</Link>
+            <a className="btn btn-soft" href="#play">Play</a>
+          </div>
+        </div>
+        <Deck game={s.lineup[0] ?? s.top[0] ?? null} />
+      </section>
+
+      <div className="rows">
+        <div className="discover8" id="play"><h2 className="h2">Play</h2><Link href="/play">Browse all games</Link></div>
+        {present.length > 1 && (
+          <div className="chips2" role="group" aria-label="Filter games">
+            {(["all", ...present] as const).map((k) => <button key={k} type="button" className="chip" aria-pressed={sport === k} onClick={() => setSport(k)}>{k === "all" ? "For you" : SPORT_LABEL[k]}</button>)}
+          </div>
+        )}
+        {all.length === 0 ? (
+          <div className="empty8 mb-10"><h2 className="h2">No games yet</h2><p>Be the first to put one here.</p><Link href="/build" className="btn btn-lime">Build a game</Link></div>
+        ) : sport !== "all" ? (
+          <div className="cgrid mb-12">{all.filter((g) => (g.sport ?? "other") === sport).map((g) => <GameTile key={g.id} g={g} />)}</div>
         ) : (
-          <section aria-labelledby="hero" className="grid items-end gap-8 border-b border-line pb-10 md:grid-cols-2 md:gap-10">
-            <div className="flex flex-col gap-4">
-              <span className="eyebrow flex flex-wrap gap-3">
-                <TodayLabel />
-                <span>{hero.cadence === "daily" ? "New today" : "Play any time"}</span>
-                {hero.sport && hero.sport !== "other" && <span>{SPORT_LABEL[hero.sport]}</span>}
-              </span>
-              <h1 id="hero" className="d text-[clamp(56px,8.4vw,120px)]">{hero.title}</h1>
-              {hero.description && <p className="max-w-md text-[18px] leading-snug text-ink2">{hero.description}</p>}
-              <div className="flex flex-wrap items-center gap-3">
-                <Link href={`/g/${hero.slug}`} className="btn btn-lime h-12 px-6 text-[16px]">Play now</Link>
-                <span className="text-[14px] text-ink2">{tileLine(hero)}</span>
+          <>
+            <section className="rset">
+              <RowHead id="r-top" title={s.top.length >= 10 ? "Top 10 this week" : "Top games this week"} />
+              <div className="strip t10" id="r-top">
+                {s.top.map((g, i) => (
+                  <Link key={g.id} className="t10i" href={`/g/${g.slug}`} aria-label={`${i + 1}. ${g.title}`}>
+                    <Rank n={i + 1} />
+                    <span className={`pc ${coverTone(g)}`}><Cover id={g.id} title={g.title} cover={g.cover} mini className="art9 !absolute" /><span className="lt-t">{g.title}</span></span>
+                  </Link>
+                ))}
               </div>
-              <div className="pt-2"><StreakBox /></div>
-            </div>
-            <Link href={`/g/${hero.slug}`} aria-label={`Play ${hero.title}`} className="hidden no-underline md:block md:justify-self-end md:w-full md:max-w-[440px]">
-              <Cover id={hero.id} title={hero.title} cover={hero.cover} mini className="aspect-square w-full rounded-[16px]" />
-            </Link>
-          </section>
+            </section>
+            {rows.map((r) => (
+              <section key={r.id} className="rset">
+                <RowHead id={`r-${r.id}`} title={r.title} />
+                <div className="strip" id={`r-${r.id}`}>{r.games.map((g) => <GameTile key={g.id} g={g} />)}</div>
+              </section>
+            ))}
+          </>
         )}
 
-        {rows.map((r) => (
-          <section key={r.id} aria-labelledby={`row-${r.id}`} className="flex flex-col gap-4">
-            <h2 id={`row-${r.id}`} className="d text-[clamp(28px,3vw,34px)]">{r.title}</h2>
-            <ul className="rowscroll -mx-4 px-4 scroll-px-4 md:mx-0 md:px-0 md:scroll-px-0">
-              {r.games.map((g, i) => (
-                <li key={g.id} className="w-[46vw] max-w-[220px] shrink-0 sm:w-[200px] lg:w-[220px]"><GameTile g={g} rank={r.ranked && i < 3 ? i + 1 : undefined} /></li>
-              ))}
-            </ul>
-          </section>
-        ))}
-
         {creators.length > 0 && (
-          <section aria-labelledby="creators" className="flex flex-col gap-4">
-            <h2 id="creators" className="d text-[clamp(28px,3vw,34px)]">Creators</h2>
-            <ul className="rowscroll -mx-4 px-4 scroll-px-4 md:mx-0 md:px-0 md:scroll-px-0">
+          <section className="rset">
+            <RowHead id="r-creators" title="Creators" />
+            <ul className="rowscroll" id="r-creators">
               {creators.map((c) => (
-                <li key={c.handle} className="w-[220px] shrink-0">
-                  <Link href={`/u/${c.handle}`} className="card flex h-full flex-col gap-2 !p-4 no-underline hover:border-line2">
-                    <span aria-hidden="true" className="d grid h-11 w-11 place-items-center rounded-full bg-lime text-[22px] text-[#0b0c0e]">{c.handle[0]}</span>
-                    <b className="truncate font-semibold">@{c.handle}</b>
-                    {c.bio && <span className="line-clamp-2 text-[13px] text-ink2">{c.bio}</span>}
-                    <span className="num mt-auto text-[12.5px] text-ink2">{c.games} {c.games === 1 ? "game" : "games"}{c.players > 0 ? ` · ${c.players.toLocaleString()} players this week` : ""}</span>
+                <li key={c.handle} className="w-[230px] shrink-0">
+                  <Link href={`/u/${c.handle}`} className="flex h-full flex-col gap-2 rounded-[20px] bg-card p-5">
+                    <span className="flex items-center gap-3"><span aria-hidden="true" className="av9 !h-11 !w-11 !text-[17px]">{c.handle[0]}</span><b className="min-w-0 truncate font-semibold">@{c.handle}</b></span>
+                    {c.bio && <span className="line-clamp-2 text-[13.5px] text-ink2">{c.bio}</span>}
+                    <span className="mt-auto text-[13px] text-ink2">{c.games} {c.games === 1 ? "game" : "games"}{c.players > 0 ? ` · ${c.players.toLocaleString()} players this week` : ""}</span>
                   </Link>
                 </li>
               ))}
@@ -101,16 +85,32 @@ export function HomeView({ s, creators }: { s: Sections; creators: Creator[] }) 
           </section>
         )}
 
-        <section className="grid gap-4 md:grid-cols-2">
-          <div className="flex flex-col gap-4 rounded-[14px] bg-lime p-7 text-[#0b0c0e]">
-            <span className="eyebrow !text-[#3d4a12]">For creators</span>
-            <span className="d text-[clamp(34px,4vw,48px)]">Got a game in your head?</span>
-            <span className="max-w-md text-[16px] font-medium">Describe it to Claude. MESH builds it, hosts it, keeps score and gives you a link your group chat won’t stop playing.</span>
-            <span className="mt-auto"><Link href="/build" className="btn !bg-[#0b0c0e] !text-white">Start building</Link></span>
-          </div>
-          <WeekCard />
-        </section>
-      </main>
-    </>
+        <section className="makebar"><div><b>Make your own game</b><p>Tell Claude what you want to play and it builds the game with you. MESH hosts it and keeps score.</p></div><Link className="btn btn-lime" href="/build">Build a game</Link></section>
+      </div>
+    </main>
+  );
+}
+
+function RowHead({ id, title }: { id: string; title: string }) {
+  const move = (d: number) => { const el = document.getElementById(id); el?.scrollBy({ left: d * el.clientWidth * 0.85, behavior: "smooth" }); };
+  return (
+    <div className="rh">
+      <h2 className="h2">{title}</h2>
+      <span className="arr">
+        <button type="button" className="ab" onClick={() => move(-1)} aria-label={`Scroll ${title} left`}><Icon n="back" size={15} /></button>
+        <button type="button" className="ab" onClick={() => move(1)} aria-label={`Scroll ${title} right`}><Icon n="fwd" size={15} /></button>
+      </span>
+    </div>
+  );
+}
+
+/** The big outlined number behind each top-10 poster. */
+function Rank({ n }: { n: number }) {
+  const w = n > 9 ? 210 : 120;
+  return (
+    <svg className="rk" viewBox={`0 0 ${w} 200`} aria-hidden="true">
+      <defs><linearGradient id={`rk${n}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3aa58f" /><stop offset="1" stopColor="#8f86e8" /></linearGradient></defs>
+      <text x={w - 4} y="190" textAnchor="end" fontFamily="ui-rounded,'SF Pro Rounded',-apple-system,Helvetica,Arial" fontWeight="800" fontSize="230" letterSpacing="-14" fill="none" stroke={`url(#rk${n})`} strokeWidth="5">{n}</text>
+    </svg>
   );
 }

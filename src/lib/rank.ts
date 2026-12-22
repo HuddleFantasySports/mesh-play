@@ -50,6 +50,9 @@ export function pickLineup<G extends RankedGame>(games: G[], now = new Date(), s
   return lineup;
 }
 
+/** The most-played games of the past week, for the home page's top 10. */
+export const topGames = <G extends RankedGame>(games: G[], size = 10): G[] => [...games].sort(byPopularity).slice(0, size);
+
 /** Everything the home page lists. Sections skip games already shown above them when there are enough to go round. */
 export function homeSections<G extends RankedGame>(games: G[], now = new Date()) {
   const lineup = pickLineup(games, now);

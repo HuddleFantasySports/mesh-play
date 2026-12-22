@@ -143,8 +143,8 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
         {stats.recent.length > 0 && (
           <div className="card flex flex-col gap-1">
             <h3 className="d mb-1 text-[18px]">Latest rounds</h3>
-            {stats.recent.map((r) => (
-              <div key={r.at} className="flex items-center gap-3 border-t border-line py-2 text-sm first:border-t-0">
+            {stats.recent.map((r, i) => (
+              <div key={`${r.at}-${i}`} className="flex items-center gap-3 border-t border-line py-2 text-sm first:border-t-0">
                 <span className="w-32 shrink-0 whitespace-nowrap tabular-nums text-ink2">{when(r.at)}</span>
                 <span className="min-w-0 flex-1 truncate">{r.summary?.split("\n")[0] || "Finished a round"}</span>
                 <b className="shrink-0 tabular-nums">{r.maxScore ? `${r.score}/${r.maxScore}` : (r.score ?? "")}</b>

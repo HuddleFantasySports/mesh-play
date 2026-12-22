@@ -1,11 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Geist, Geist_Mono } from "next/font/google";
 import { Shell } from "./Shell";
 import "./globals.css";
-
-const display = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
-const body = Geist({ variable: "--font-geist", subsets: ["latin"] });
-const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "MESH Games",
@@ -13,14 +8,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#000000" }, { color: "#f5f5f7" }],
+  themeColor: "#f5f5f7",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
-// Applies the player's light/dark pick before the page paints, so it never flashes the other one.
-const THEME = `try{var t=localStorage.getItem("mesh-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}`;
+// Applies the light/dark and sidebar picks before the page paints, so it never flashes the other one.
+const THEME = `try{var t=localStorage.getItem("mesh-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;if(localStorage.getItem("mesh-nav")==="side")document.documentElement.classList.add("side7")}catch(e){}`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -28,7 +23,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME }} />
       </head>
-      <body className={`${display.variable} ${body.variable} ${mono.variable} bg-bg font-sans text-ink antialiased`}>
+      <body>
         <Shell>{children}</Shell>
       </body>
     </html>

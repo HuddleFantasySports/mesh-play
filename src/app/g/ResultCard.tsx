@@ -19,8 +19,7 @@ export function ResultCard() {
   if (!r) {
     return (
       <section className="card flex flex-col gap-2">
-        <span className="eyebrow">Your share card</span>
-        <span className="d text-[30px]">Play to get yours</span>
+        <span className="d text-[24px]">Play to get your share card</span>
         <span className="text-sm text-ink2">Finish a round and you get a card made for the group chat, with a link that dares them to beat you.</span>
       </section>
     );
@@ -62,7 +61,7 @@ export function ChallengeBanner(props: { score: number; maxScore?: number; day?:
   let text = sameDay ? `A friend scored ${target} today. Can you beat it?` : `A friend scored ${target} on ${fmtDay(props.day!)}. Today's round is new. Can you beat it?`;
   if (mine && sameDay) text = mine.score > props.score ? `You beat your friend's ${target}. Send it back.` : mine.score === props.score ? `Tied with your friend at ${target}.` : `Your friend's ${target} still stands.`;
   return (
-    <div className="flex shrink-0 items-center gap-3 bg-[#111113] px-4 py-2.5 text-sm font-semibold text-white">
+    <div className="mb-6 flex items-center gap-3 rounded-[18px] bg-[#1d1d1f] px-5 py-3.5 text-[15px] font-semibold text-white">
       <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-lime" />
       <span className="min-w-0 flex-1">{text}</span>
       <button type="button" onClick={() => setClosed(true)} className="shrink-0 rounded-full px-2 py-1 text-white/70 hover:text-white" aria-label="Close">✕</button>

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { creatorPage } from "@/lib/creators";
 import { HANDLE } from "@/lib/handle";
 import { GameTile, playsLabel } from "../../GameTile";
-import { SiteFooter, SiteHeader } from "../../SiteHeader";
+import { SiteFooter } from "../../SiteHeader";
 
 export const revalidate = 60;
 
@@ -22,10 +22,9 @@ export default async function CreatorPage({ params }: Props) {
   if (!c) notFound();
   return (
     <>
-      <SiteHeader />
-      <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 pt-6">
+      <main className="page9 flex flex-col gap-8">
         <header className="flex flex-wrap items-center gap-5">
-          <span aria-hidden="true" className="d grid h-20 w-20 place-items-center rounded-full bg-lime text-[34px] uppercase">{c.handle[0]}</span>
+          <span aria-hidden="true" className="av9 !h-20 !w-20 !text-[34px]">{c.handle[0]}</span>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h1 className="d text-[clamp(36px,5.4vw,64px)]">@{c.handle}</h1>
             {c.bio && <p className="max-w-xl text-ink2">{c.bio}</p>}
@@ -35,8 +34,8 @@ export default async function CreatorPage({ params }: Props) {
         {c.games.length === 0 ? (
           <p className="card text-ink2">No live games yet.</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {c.games.map((g) => <li key={g.id}><GameTile g={g} /></li>)}
+          <ul className="cgrid">
+            {c.games.map((g) => <li key={g.id}><GameTile g={{ ...g, by: c.handle }} /></li>)}
           </ul>
         )}
       </main>

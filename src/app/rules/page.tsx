@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SiteFooter, SiteHeader } from "../SiteHeader";
+import { SiteFooter } from "../SiteHeader";
 
 export const metadata = { title: "What's allowed on MESH", description: "The rules for games on MESH, and what happens when something breaks them." };
 
@@ -16,8 +16,7 @@ const NOT_ALLOWED: [string, string][] = [
 export default function RulesPage() {
   return (
     <>
-      <SiteHeader />
-      <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-6">
+      <main className="page9 !max-w-[860px] flex flex-col gap-6">
         <header className="flex flex-col gap-3">
           <span className="eyebrow">MESH rules</span>
           <h1 className="d text-[clamp(40px,6vw,64px)]">What&rsquo;s allowed on MESH</h1>

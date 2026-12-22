@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { homeSections, type RankedGame } from "./rank";
+import { homeSections, topGames, type RankedGame } from "./rank";
 import { topCreators } from "./creators";
 import { inferSport, type Sport } from "./sport";
 
@@ -57,12 +57,16 @@ export const forPage = (g: ListedGame): HomeGame => ({ id: g.id, slug: g.slug, t
 /** The home page's sections, as pages send them to the browser. Recomputed at most once a minute. */
 export const homeForPages = unstable_cache(
   async () => {
-    const s = await home();
-    return { lineup: s.lineup.map(forPage), popular: s.popular.map(forPage), fresh: s.fresh.map(forPage) };
+    const games = await rankedGames();
+    const s = homeSections(games);
+    return { top: topGames(games).map(forPage), lineup: s.lineup.map(forPage), popular: s.popular.map(forPage), fresh: s.fresh.map(forPage) };
   },
-  ["home-sections-v3"],
+  ["home-sections-v4"],
   { revalidate: 60, tags: ["home"] },
 );
+
+/** Every published game, most played first, for the Play page. Recomputed at most once a minute. */
+export const allForPages = unstable_cache(async () => topGames(await rankedGames(), 300).map(forPage), ["all-games-v1"], { revalidate: 60, tags: ["home"] });
 
 /** Creators with a handle and live games, for the home page. Recomputed at most once a minute. */
 export const creatorsForPages = unstable_cache(() => topCreators(8), ["top-creators-v1"], { revalidate: 60, tags: ["home"] });

@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { loadPlayable } from "@/lib/games";
-import { homeForPages } from "@/lib/home";
+import { allForPages } from "@/lib/home";
 import { handlesFor } from "@/lib/creators";
 import Link from "next/link";
+import { resolveCover } from "@/lib/cover";
+import { SPORT_LABEL } from "@/lib/sport";
+import { Cover } from "../../Cover";
+import { Icon } from "../../icons";
+import { SiteFooter } from "../../SiteHeader";
 import { APP_URL } from "@/lib/env";
 import { releaseKey } from "@/lib/frame";
 import { GameTile, playsLabel } from "../../GameTile";
 import { GameFrame } from "../GameFrame";
-import { GameStage } from "../GameStage";
+import { GameActions } from "../GameLanding";
 import { ReportButton } from "../ReportButton";
 import { PlaySession } from "../PlaySession";
 import { ChallengeBanner, ResultCard } from "../ResultCard";
@@ -57,52 +62,53 @@ export default async function PlayPage({ params, searchParams }: Props) {
   if (!found) notFound();
   const { game } = found;
   const c = challenge(await searchParams);
-  const [sections, handles] = await Promise.all([homeForPages().catch(() => null), handlesFor([game.ownerId]).catch(() => new Map<string, string>())]);
+  const [all, handles] = await Promise.all([allForPages().catch(() => []), handlesFor([game.ownerId]).catch(() => new Map<string, string>())]);
   const by = handles.get(game.ownerId);
-  const listed = sections ? [...sections.lineup, ...sections.popular, ...sections.fresh] : [];
-  const me = listed.find((g) => g.id === game.id);
-  const more = [...new Map(listed.filter((g) => g.id !== game.id).map((g) => [g.id, g])).values()].slice(0, 3);
+  const me = all.find((g) => g.id === game.id);
+  const others = all.filter((g) => g.id !== game.id);
+  const more = [...others.filter((g) => me && g.sport === me.sport), ...others.filter((g) => !me || g.sport !== me.sport)].slice(0, 4);
   const cadence = game.plan?.cadence;
+  const how = game.plan?.howToPlay ?? [];
   const shareUrl = `${APP_URL}/g/${slug}`;
+  const label = [by ? `by @${by}` : null, playsLabel(game.plays)].filter(Boolean).join(" · ");
+  const tile = { id: game.id, slug, title: game.title, plays: game.plays, playersToday: me?.playersToday ?? 0, by: by ?? null, cover: game.cover ?? null };
+  const report = <ReportButton gameId={game.id} title={game.title} />;
   return (
     <PlaySession gameId={game.id} slug={slug} title={game.title} shareUrl={shareUrl}>
-      <GameStage
-        gameId={game.id}
-        title={game.title}
-        cover={game.cover}
-        description={game.description}
-        label={playsLabel(game.plays)}
-        byline={by ? <Link href={`/u/${by}`} className="font-bold no-underline hover:underline" style={{ color: "inherit" }}>by @{by}</Link> : undefined}
-        report={<ReportButton gameId={game.id} title={game.title} />}
-        banner={c ? <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} /> : undefined}
-        aside={
-          <>
-            <section className="card flex flex-col gap-3">
-              <span className="flex flex-col gap-1">
-                <span className="d text-[26px]">{game.title}</span>
-                {by && <Link href={`/u/${by}`} className="text-sm font-semibold text-ink2 no-underline hover:text-ink">by @{by}</Link>}
-              </span>
-              {game.description && <p className="text-[15px] text-ink2">{game.description}</p>}
-              <span className="eyebrow flex flex-wrap gap-x-3 gap-y-1">
-                {cadence && <span>{cadence === "daily" ? "New every day" : "Play any time"}</span>}
-                <span>{playsLabel(game.plays)}</span>
-                {me && me.playersToday > 0 && <span>{me.playersToday.toLocaleString()} playing today</span>}
-              </span>
-            </section>
-            <ResultCard />
-            {more.length > 0 && (
-              <section className="flex flex-col gap-3">
-                <span className="d text-[22px]">Up next</span>
-                <div className="grid grid-cols-3 gap-3">
-                  {more.map((g) => <GameTile key={g.id} g={g} compact />)}
-                </div>
-              </section>
-            )}
-          </>
-        }
-      >
-        <GameFrame gameId={game.id} version={found.version} src={`/g/${slug}/frame?v=${releaseKey(found.version, game.publishedData)}`} title={game.title} shareUrl={shareUrl} stage="live" />
-      </GameStage>
+      <main className="page9 isolate">
+        <div className="amb" style={{ "--c": resolveCover(game.id, game.cover).bg } as React.CSSProperties} />
+        <Link className="back" href="/play"><Icon n="back" size={16} />Play</Link>
+        {c && <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} />}
+        <div className="gtop">
+          <div className="gcov"><Cover id={game.id} title={game.title} cover={game.cover} mini className="!absolute inset-0" /></div>
+          <div>
+            {me?.sport && me.sport !== "other" && <div className="text-[15px] font-semibold text-ink2">{SPORT_LABEL[me.sport]}</div>}
+            <h1 className="gtitle">{game.title}</h1>
+            {by && <div className="byline"><span className="av9" aria-hidden="true">{by[0]}</span><span>Made by <Link href={`/u/${by}`}><b>@{by}</b></Link></span></div>}
+            {game.description && <p className="gdesc">{game.description}</p>}
+            <GameActions game={tile} label={label} report={report}>
+              <GameFrame gameId={game.id} version={found.version} src={`/g/${slug}/frame?v=${releaseKey(found.version, game.publishedData)}`} title={game.title} shareUrl={shareUrl} stage="live" />
+            </GameActions>
+            <div className="counts">
+              <span><b className="num">{game.plays.toLocaleString()}</b>{game.plays === 1 ? "play" : "plays"}</span>
+              {me && me.playersToday > 0 && <span><b className="num">{me.playersToday.toLocaleString()}</b>playing today</span>}
+              {cadence && <span><b>{cadence === "daily" ? "Daily" : "Any time"}</b>{cadence === "daily" ? "a new round each day" : "play as often as you like"}</span>}
+            </div>
+          </div>
+        </div>
+        <div className="two">
+          <div><h2 className="h2 mb-3">Your result</h2><ResultCard /></div>
+          {how.length > 0 && (
+            <div>
+              <h2 className="h2 mb-3">How to play</h2>
+              <ol>{how.map((line, i) => <li key={i} className="li"><span className="n num">{i + 1}</span><span>{line}</span></li>)}</ol>
+            </div>
+          )}
+        </div>
+        <div className="mt-6">{report}</div>
+        {more.length > 0 && <section className="sec"><h2 className="h2 mb-[18px]">More like this</h2><div className="row9">{more.map((g) => <GameTile key={g.id} g={g} />)}</div></section>}
+      </main>
+      <SiteFooter />
     </PlaySession>
   );
 }

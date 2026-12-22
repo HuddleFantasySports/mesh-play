@@ -13,9 +13,9 @@ export function StudioTabs() {
     ["Build", "/build", false],
   ] as const;
   return (
-    <nav aria-label="Studio" className="flex gap-1 rounded-[12px] border border-line bg-card p-1 self-start">
+    <nav aria-label="Studio" className="seg">
       {tabs.map(([label, href, on]) => (
-        <Link key={href} href={href} aria-current={on ? "page" : undefined} className={`rounded-[9px] px-4 py-2 text-sm font-semibold no-underline ${on ? "bg-ink text-onink" : "text-ink2 hover:text-ink"}`}>{label}</Link>
+        <Link key={href} href={href} aria-current={on ? "page" : undefined}>{label}</Link>
       ))}
     </nav>
   );

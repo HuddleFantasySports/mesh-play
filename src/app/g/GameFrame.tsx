@@ -167,7 +167,7 @@ export function GameFrame(props: { gameId: string; version: number; src: string;
       )}
       {sheet && history && <HistorySheet history={history} title={props.title} onClose={() => setSheet(false)} />}
       {toast && (
-        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-[12px] bg-ink px-4 py-3 text-center text-sm font-semibold text-onink shadow-[0_10px_30px_rgba(0,0,0,.25)]">
+        <div role="status" className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-sm rounded-full bg-ink px-4 py-3 text-center text-sm font-semibold text-onink shadow-[0_10px_30px_rgba(0,0,0,.25)]">
           {toast}
         </div>
       )}
@@ -221,8 +221,8 @@ function HistorySheet({ history, title, onClose }: { history: History; title: st
             ["Best streak", history.streak.best],
             ["Avg", history.average === null ? "–" : `${history.average}%`],
           ].map(([l, v], i) => (
-            <div key={l} className={`rounded-[12px] px-4 py-3 ${["bg-lime text-[#0b0c0e]", "bg-surf", "bg-lilac text-[#0b0c0e]", "bg-surf"][i]}`}>
-              <div className="num text-3xl font-semibold text-[#0b0c0e]">{v}</div>
+            <div key={l} className={`rounded-[12px] px-4 py-3 ${["bg-lime", "bg-surf", "bg-lilac", "bg-surf"][i]}`}>
+              <div className="num text-3xl font-semibold">{v}</div>
               <div className="mt-1 text-[13px] font-bold">{l}</div>
             </div>
           ))}

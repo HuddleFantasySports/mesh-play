@@ -2,94 +2,65 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { authClient } from "@/lib/auth-client";
+import { Icon, type IconName } from "./icons";
 
-const I = {
-  home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
-  played: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
-  create: "M12 5v14M5 12h14",
-  studio: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
-  moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
-  sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
-};
-
-const NAV = [
-  { href: "/", label: "Home", icon: I.home, on: (p: string) => p === "/" },
-  { href: "/me", label: "Played", icon: I.played, on: (p: string) => p.startsWith("/me") },
-  { href: "/build", label: "Create", icon: I.create, on: (p: string) => p.startsWith("/build") },
-  { href: "/studio", label: "Studio", icon: I.studio, on: (p: string) => p.startsWith("/studio") },
+const NAV: { href: string; label: string; icon: IconName; on: (p: string) => boolean }[] = [
+  { href: "/", label: "Home", icon: "home", on: (p) => p === "/" },
+  { href: "/play", label: "Play", icon: "explore", on: (p) => p.startsWith("/play") || p.startsWith("/g/") || p.startsWith("/u/") },
+  { href: "/me", label: "My games", icon: "mine", on: (p) => p.startsWith("/me") },
+  { href: "/studio", label: "Studio", icon: "studio", on: (p) => p.startsWith("/studio") },
 ];
 
-const Icon = ({ d, size = 20 }: { d: string; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-);
+const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: lasts until the page closes */ } };
 
-/** The MESH mark: four squares, the last one lime. */
-export function Mark({ size = 12 }: { size?: number }) {
-  return (
-    <span aria-hidden="true" className="grid gap-[3px]" style={{ gridTemplateColumns: `${size}px ${size}px` }}>
-      {[0, 1, 2, 3].map((i) => <i key={i} className={`block rounded-[3px] ${i === 3 ? "bg-lime" : "bg-ink"}`} style={{ width: size, height: size }} />)}
-    </span>
-  );
-}
-
-/** Light or dark. Follows the device until the player picks; the pick is kept on this device. */
-export function ThemeToggle({ className = "" }: { className?: string }) {
-  const [dark, setDark] = useState<boolean | null>(null);
-  useEffect(() => {
-    const set = document.documentElement.dataset.theme;
-    setDark(set ? set === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches);
-  }, []);
+/** Light or dark. Light until the player picks; the pick is kept on this device. */
+function ThemeToggle() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => setDark(document.documentElement.dataset.theme === "dark"), []);
   const flip = () => {
-    const next = !dark;
-    document.documentElement.dataset.theme = next ? "dark" : "light";
-    try { localStorage.setItem("mesh-theme", next ? "dark" : "light"); } catch {}
-    setDark(next);
+    const next = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    keep("mesh-theme", next);
+    setDark(!dark);
   };
-  return (
-    <button type="button" onClick={flip} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"} className={`grid h-11 w-11 place-items-center rounded-[10px] text-ink2 hover:bg-surf hover:text-ink ${className}`}>
-      <Icon d={dark ? I.sun : I.moon} />
-    </button>
-  );
+  return <button type="button" onClick={flip} className="tnb" title="Change theme" aria-label={`Switch to ${dark ? "light" : "dark"} mode`}><Icon n={dark ? "sun" : "moon"} size={18} /></button>;
 }
 
-/**
- * The site's frame: an icon rail on the left on wide screens, a tab bar along the bottom on phones.
- * Game pages keep the whole phone screen for the game, and sign-in pages show neither.
- */
+/** The signed-in creator's name, or "Sign in". */
+function Account() {
+  const { data, isPending } = authClient.useSession();
+  if (isPending) return <span className="login8 invisible" aria-hidden="true">Sign in</span>;
+  if (!data) return <Link href="/login?next=/studio" className="login8">Sign in</Link>;
+  const name = data.user.name || data.user.email;
+  return <Link href="/studio/profile" className="login8" aria-label={`${name}, your profile`}><span>{name[0].toUpperCase()}</span><b>{name}</b></Link>;
+}
+
+/** The site's frame: V9's glass bar (or a sidebar, if picked) on wide screens, and a tab bar on phones. Sign-in and preview pages show neither. */
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname() ?? "/";
-  if (path.startsWith("/login") || path.startsWith("/consent")) return <>{children}</>;
-  const game = path.startsWith("/g/") || path.startsWith("/preview/");
+  if (/^\/(login|consent|age|preview)(\/|$)/.test(path)) return <>{children}</>;
+  const swap = () => keep("mesh-nav", document.documentElement.classList.toggle("side7") ? "side" : "top");
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col items-center gap-1 py-5 md:flex">
-        <Link href="/" aria-label="MESH home" className="mb-4 grid h-10 w-10 place-items-center no-underline"><Mark size={14} /></Link>
-        {NAV.map((n) => {
-          const on = n.on(path);
-          return (
-            <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={`flex min-h-[54px] w-[62px] flex-col items-center justify-center gap-1 rounded-[10px] no-underline ${on ? "bg-card text-ink shadow-[inset_0_0_0_1px_var(--color-line)]" : "text-ink2 hover:text-ink"}`}>
-              <Icon d={n.icon} />
-              <span className="text-[11px] font-semibold">{n.label}</span>
-            </Link>
-          );
-        })}
-        <span className="flex-1" />
-        <ThemeToggle />
+      <nav aria-label="Main" className="topnav">
+        {/* eslint-disable-next-line @next/next/no-img-element -- an 8 KB logo, already sized */}
+        <Link href="/" className="logoa" aria-label="MESH home"><img src="/art/logo.webp" alt="MESH" width={76} height={24} /></Link>
+        {NAV.map((n) => <Link key={n.href} href={n.href} className="tn" aria-current={n.on(path) ? "page" : undefined}><Icon n={n.icon} size={19} />{n.label}</Link>)}
+        <span className="tnsp" />
+        <Link href="/build" className="buildbtn"><Icon n="build" size={15} />Build</Link>
+        <span className="tools8">
+          <button type="button" onClick={swap} className="tnb swap7" title="Switch navigation" aria-label="Switch between top bar and sidebar"><Icon n="layout" size={18} /></button>
+          <ThemeToggle />
+        </span>
+        <Account />
       </nav>
-      <div className={`md:pl-[76px] ${game ? "" : "pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0"}`}>{children}</div>
-      {!game && (
-        <nav aria-label="Main" className="glass fixed inset-x-0 bottom-0 z-30 flex border-t border-line pb-[env(safe-area-inset-bottom)] md:hidden">
-          {NAV.map((n) => {
-            const on = n.on(path);
-            return (
-              <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={`flex h-16 flex-1 flex-col items-center justify-center gap-1 no-underline ${on ? "text-ink" : "text-ink2"}`}>
-                <Icon d={n.icon} size={22} />
-                <span className="text-[11px] font-semibold">{n.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
+      <div className="frame9">{children}</div>
+      <nav aria-label="Main" className="tabbar">
+        {[NAV[0], NAV[1], null, NAV[2], NAV[3]].map((n) => n
+          ? <Link key={n.href} href={n.href} aria-current={n.on(path) ? "page" : undefined}><Icon n={n.icon} size={22} />{n.label}</Link>
+          : <Link key="build" href="/build" className="tbuild" aria-current={path.startsWith("/build") ? "page" : undefined}><Icon n="build" />Build</Link>)}
+      </nav>
     </>
   );
 }
