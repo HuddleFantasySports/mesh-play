@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { accountLabel, publishConfirmation } from "./publish.ts";
 
 const account = { name: "Jamie", email: "jamie@example.com" };
-const game = { title: "Deep Route", status: "draft", currentVersion: 3, publishedVersion: null, play: "https://x/g/deep-route" };
+const game = { title: "Deep Route", status: "draft", currentVersion: 3, publishedVersion: null, play: "https://x/g/deep-route", rightsConfirmed: true };
 
 test("names the account", () => {
   assert.equal(accountLabel(account), "Jamie (jamie@example.com)");
@@ -14,7 +14,13 @@ test("a first publish says it goes public and asks for confirmation", () => {
   assert.equal(c.published, false);
   assert.equal(c.account, "Jamie (jamie@example.com)");
   assert.match(c.effect, /makes the game public/);
-  assert.match(c.next, /confirmed: true only after they say yes/);
+  assert.match(c.next, /If they say yes in the chat instead, call publish_game again with confirmed: true/);
+});
+
+test("until the rights box is ticked, only the creator can publish", () => {
+  const c = publishConfirmation({ ...game, rightsConfirmed: false }, account);
+  assert.match(c.next, /tick a box/);
+  assert.doesNotMatch(c.next, /confirmed: true/);
 });
 
 test("republishing a newer draft says which version it replaces", () => {

@@ -16,7 +16,9 @@ import { accountLabel, AFTER_PUBLISH, publishConfirmation } from "./publish";
 import { chooseDesign, designRound, getDesign, nextRoundInput, saveRound } from "@/lib/design/designs";
 import { designKit } from "@/lib/design/kit";
 import { DESIGN_LIMITS } from "@/lib/design/rules";
-import { gameDetail, openStudio, STUDIO_CSP, STUDIO_HTML, STUDIO_URI, studioPoll, studioResult, toStudio } from "./studio";
+import { alreadySuggested, creatorSaid, gameDetail, openStudio, STUDIO_CSP, STUDIO_HTML, STUDIO_URI, studioPoll, studioResult, toStudio } from "./studio";
+import { rowsFromText } from "@/lib/rows-text";
+import { bankIssues, utcToday } from "@/lib/data";
 
 const KIT_URL = `${APP_URL}/kit/v1.js`;
 const guide = BUILD_GUIDE.replaceAll("__KIT_URL__", KIT_URL);
@@ -34,7 +36,7 @@ async function studioRun(fn: () => Promise<{ content: { type: "text"; text: stri
   try { return await fn(); } catch (e) { if (!(e instanceof GameError)) console.error(e); return fail(e); }
 }
 
-const SHORT = "MESH Studio is showing this to the creator, so reply in one short line and don't repeat what it shows.";
+const SHORT = "It's in the MESH window. If there's something to tell the creator, use say; don't write it in your own chat.";
 const ui = { ui: { resourceUri: STUDIO_URI } };
 const appOnly = { ui: { resourceUri: STUDIO_URI, visibility: ["app" as const] } };
 
@@ -47,6 +49,7 @@ const planSchema = z.object({
     name: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/).describe('e.g. "puzzles", "answers", "regions"'),
     description: z.string().max(200).describe("What each row holds, e.g. one row per day: date, question, answers"),
   })).max(12).describe("The data the game reads. Facts live in data sets, not in the game's code."),
+  locked: z.array(z.string().max(160)).max(10).describe("Everything the creator asked for, one per line, close to their words. The game keeps every one of these exactly. Leave out what you decided yourself"),
 });
 
 /** Builds the MCP handler for one signed-in creator. The connected AI does the thinking; MESH stores, checks, serves and tracks. */
@@ -86,7 +89,7 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({}),
           annotations: { readOnlyHint: true },
         },
-        async () => text(guide),
+        async () => text(guide.replaceAll("__TODAY__", utcToday())),
       );
 
       server.registerTool(
@@ -124,17 +127,17 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "plan_game",
         {
-          title: "MESH Studio · Game plan",
+          title: "MESH · Game plan",
           description:
-            "Show the creator the game plan in MESH Studio once the idea is clear: title, pitch, how it plays, daily or unlimited, and the data sets it needs. " +
-            "Creates the game as a private draft (nothing built yet) and returns its gameId. Pass gameId to revise the plan of an existing game.",
+            "Save the game as a private draft once the idea is clear, and get its gameId: title, pitch, how it plays, what the creator asked for (locked) and the data it needs. " +
+            "The creator sees a short summary. It isn't an approval step: carry on and build. Pass gameId to revise an existing game.",
           inputSchema: z.object({
             gameId: z.string().optional(),
             title: z.string().min(2).max(60),
             description: z.string().max(200).describe("One line shown in the MESH feed and link previews"),
             plan: planSchema,
             cover: z.object({ pattern: z.enum(PATTERNS), palette: z.number().int().min(0).max(COVERS.length - 1) }).optional()
-              .describe(`A starting cover the creator can change in MESH Studio. pattern: ${PATTERNS.join(", ")}. palette 0-${COVERS.length - 1}: ${COVERS.map((c, i) => `${i} ${c[0]}`).join(", ")}`),
+              .describe(`A starting cover the creator can change in the MESH window. pattern: ${PATTERNS.join(", ")}. palette 0-${COVERS.length - 1}: ${COVERS.map((c, i) => `${i} ${c[0]}`).join(", ")}`),
           }),
                   },
         async (input) =>
@@ -142,7 +145,7 @@ export function mcpHandlerFor(userId: string) {
             const { cover, ...plan } = input;
             const g = await planGame(userId, plan);
             if (cover) await setCoverArt(userId, g.id, cover);
-            return toStudio(userId, `Plan saved for "${input.title}" (gameId ${g.id}). ${SHORT} Wait for the creator to agree (or adjust). Next is the Design step: MESH Studio asks them how it should look and feel; then get_design_kit and show_designs. Then save its data with save_data and build it with create_game using this gameId and the chosen design (get_design).`, {
+            return toStudio(userId, `Draft saved for "${input.title}" (gameId ${g.id}). Don't wait for approval: gather and check the data, save_data, build, review it as the three friends, then create_game with this gameId. Keep exactly: ${plan.plan.locked.join("; ") || "(nothing specific asked for)"}.`, {
               view: "plan",
               game: await gameDetail(userId, g.id),
             });
@@ -152,9 +155,9 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "get_design_kit",
         {
-          title: "MESH Studio · Design guidance",
+          title: "MESH · Design guidance",
           description:
-            "The Design step, after the plan and before building: read this before drawing designs for a game. Returns what to make (one phone screen of the game, three designs, one per design skill) " +
+            "Only when the creator wants a different look, after they have played a first version: read this before drawing designs. Returns what to make (one phone screen of the game, three designs, one per design skill) " +
             "and the guidance of the three design skills MESH uses (Frontend Design by Anthropic, Impeccable by Paul Bakaus, Hallmark by Together AI). Also shows the creator that the designs are on their way. " +
             "brief: how the creator wants the game to look and feel, in their words. For a new round from one design, pass basedOn (its designId) and, if they asked for a change, change.",
           inputSchema: z.object({
@@ -192,10 +195,10 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "show_designs",
         {
-          title: "MESH Studio · Designs",
+          title: "MESH · Designs",
           description:
-            "Show the creator a round of designs in MESH Studio: three single-screen looks for their game, one per design skill, from the guidance get_design_kit gave you. " +
-            "MESH Studio explains how choosing works and lets them pick one to build from, ask for three more based on one, or ask for changes to one. Their choice arrives as their next message. " +
+            "Show the creator a round of designs in the MESH window: three single-screen looks for their game, one per design skill, from the guidance get_design_kit gave you. " +
+            "The MESH window explains how choosing works and lets them pick one to build from, ask for three more based on one, or ask for changes to one. Their choice arrives as their next message. " +
             `Each html is one complete self-contained HTML document under ${DESIGN_LIMITS.maxHtmlBytes / 1000} KB: inline CSS, Google Fonts only, no outside images.`,
           inputSchema: z.object({
             gameId: z.string(),
@@ -215,8 +218,8 @@ export function mcpHandlerFor(userId: string) {
             const saved = await saveRound(userId, input);
             return toStudio(
               userId,
-              `Showing design round ${saved.round} in MESH Studio: ${saved.ids.map((d) => `"${d.title}" (${d.skill}, designId ${d.id})`).join(", ")}. ${SHORT} ` +
-                "Wait for the creator. They'll pick one to build from (then save the data and build with it: get_design gives you its screen), ask for three more based on one, or ask for changes to one (call get_design_kit with basedOn, and change if any).",
+              `Showing design round ${saved.round} in the MESH window: ${saved.ids.map((d) => `"${d.title}" (${d.skill}, designId ${d.id})`).join(", ")}. ${SHORT} ` +
+                "Wait for the creator. They'll pick one (then get_design gives you its screen, and update_game rebuilds the game in it), ask for three more based on one, or ask for changes to one (call get_design_kit with basedOn, and change if any).",
               { view: "designs", game: await gameDetail(userId, input.gameId), round: await designRound(userId, input.gameId, saved.round) },
             );
           }),
@@ -236,32 +239,41 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "save_data",
         {
-          title: "MESH Studio · Load game data",
+          title: "MESH · Load game data",
           description:
             "Save rows into one of a game's data sets (daily puzzles, answer banks, map spots...). Rows are any JSON objects; every row of a set should have the same fields. " +
             'release "daily" means one row per day with a YYYY-MM-DD field (keyField, default "date"); players only receive each day\'s row once that day arrives. ' +
             'mode "replace" (default) makes a new version with exactly these rows; "append" adds them to the newest version. ' +
-            "Send at most ~500 rows per call; for more, send several calls with the same batchId (they build up one version). " +
+            "Send at most 2,000 rows per call; for more, send several calls with the same batchId (they build up one version). " +
             "Each save is a draft version: players see it once the game is published. MESH checks every row and reports problems.",
           inputSchema: z.object({
             gameId: z.string(),
             name: z.string().describe('Data set name, lower case, e.g. "puzzles"'),
-            rows: z.array(rowSchema).min(1).max(2000),
+            rows: z.array(rowSchema).min(1).max(2000).optional().describe("The rows as JSON. Use this or text"),
+            text: z.string().max(400_000).optional().describe('The rows as comma-separated lines, field names first: much shorter to write, so use it for answer lists. "|" separates several values, quotes hold a comma. E.g. "bank,name,points,aliases,era\\nneb-qb,Tommie Frazier,20,touchdown tommie,90s"'),
             mode: z.enum(["replace", "append"]).optional(),
             release: z.enum(["all", "daily"]).optional(),
             keyField: z.string().max(40).optional().describe('Field that identifies a row; for daily data, the date field (default "date")'),
             description: z.string().max(200).optional(),
             batchId: z.string().max(40).optional(),
-            totalRows: z.number().int().min(1).max(100000).optional().describe("With batchId: how many rows the whole batch will have, so MESH Studio can show progress"),
+            totalRows: z.number().int().min(1).max(100000).optional().describe("With batchId: how many rows the whole batch will have, so the MESH window can show progress"),
             note: z.string().max(120).optional(),
           }),
                   },
         async (input) =>
           studioRun(async () => {
-            const { totalRows, ...data } = input;
+            const { totalRows, text, rows: given, ...rest } = input;
+            if (!given === !text) throw new GameError("Send the rows as either rows or text.");
+            let rows = given;
+            if (text) {
+              try { rows = rowsFromText(text); } catch (e) { throw new GameError((e as Error).message); }
+              if (rows.length > 2000) throw new GameError("Send up to 2,000 rows at a time, with the same batchId.");
+            }
+            const data = { ...rest, rows: rows! };
             const saved = await saveData(userId, data);
-            const warnings = saved.report.issues.map((i) => i.text);
-            if (totalRows && input.batchId && saved.report.rows < totalRows) {
+            const partial = !!(totalRows && input.batchId && saved.report.rows < totalRows);
+            const warnings = [...saved.report.issues, ...(partial ? [] : await bankIssues(input.gameId))].map((i) => i.text);
+            if (partial) {
               return toStudio(userId, `Saved ${saved.report.rows} of ${totalRows} rows of "${saved.name}" so far. Send the next batch with the same batchId.`, {
                 view: "progress",
                 title: `Loading ${saved.name}`,
@@ -296,23 +308,30 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "create_game",
         {
-          title: "MESH Studio · Build",
+          title: "MESH · Build",
           description:
-            "Build a game: save its code as a private draft and show the creator a playable test in MESH Studio. Pass gameId to build a planned game (from plan_game), and build it to look like the design the creator chose (get_design). " +
+            "Save a first version of a game as a private draft, and put a playable test in the MESH window. Pass gameId from plan_game. Review the draft first and fix what you find (review). " +
             "html must be one complete self-contained HTML document that follows the build guide. MESH runs its build checks on every save.",
           inputSchema: z.object({
             gameId: z.string().optional().describe("The planned game's id from plan_game"),
             title: z.string().min(2).max(60),
             description: z.string().max(200).describe("One line shown in the MESH feed and link previews"),
             html: z.string().min(50),
+            review: z.array(z.object({
+              friend: z.enum(["superfan", "casual", "only opened it because you sent it"]),
+              hit: z.string().min(5).max(300).describe("Where this friend would get bored, stuck or quit in your draft"),
+              fixed: z.string().min(3).max(300).describe("What you changed in the html because of it"),
+            })).length(3).describe("Your review of the draft before the creator sees it: read it through as each of the three friends would meet it, then fix what they'd hit. Only write what you really found and changed; if a friend is fine, say so. The creator doesn't see this."),
           }),
                   },
-        async (input) =>
+        async ({ review, ...input }) =>
           studioRun(async () => {
+            void review; // Asking for it is the point: the AI has to do the review before it can save a first version.
             const saved = await createGame(userId, input);
+            const advice = (saved.checks ?? []).filter((c) => c.level === "warn" && c.detail).map((c) => c.detail);
             return toStudio(
               userId,
-              `Built "${saved.title}" version ${saved.version} (gameId ${saved.id}), saved to ${await savedTo()}. The creator can test it in MESH Studio now. ${SHORT} Ask what they'd change; use update_game for changes and publish_game only when they say it's ready.`,
+              `Built "${saved.title}" version ${saved.version} (gameId ${saved.id}), saved to ${await savedTo()}. It's in the MESH window, ready to play.${advice.length ? ` Worth fixing (code with update_game, data with save_data): ${advice.join(" ")}` : ""} Now say one short thing: what to notice, and what you'd like them to react to. Then end your turn. Use update_game for changes, and publish_game only when they say it's ready.`,
               { view: "game", game: await gameDetail(userId, saved.id), checks: saved.checks, saved: { version: saved.version } },
             );
           }),
@@ -321,7 +340,7 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "update_game",
         {
-          title: "MESH Studio · Update",
+          title: "MESH · Update",
           description: "Save a new version of a game's code (send the FULL HTML, not a diff), or change only its title/description. Saves as a draft: players keep the live version until the creator publishes again.",
           inputSchema: z.object({
             gameId: z.string(),
@@ -359,7 +378,7 @@ export function mcpHandlerFor(userId: string) {
         "list_my_games",
         {
           title: "List my games",
-          description: "The creator's games with status, plays, unpublished changes and links (text). To show them in MESH Studio, use open_studio.",
+          description: "The creator's games with status, plays, unpublished changes and links (text). To show them in the MESH window, use open_studio.",
           inputSchema: z.object({}),
           annotations: { readOnlyHint: true },
         },
@@ -370,10 +389,10 @@ export function mcpHandlerFor(userId: string) {
         server,
         "start_game",
         {
-          title: "MESH Studio · New game",
+          title: "MESH · New game",
           description:
             "Call this FIRST, before anything else, whenever the user wants to make a game with MESH or just invokes MESH. " +
-            "Opens MESH Studio on \"What kind of game are you looking to build?\" and the creator answers there. " +
+            "Opens the MESH window: one chat where the creator says what they want, plays the game and publishes it. " +
             "Pass idea only if they already described their game in the same message. Don't ask the question in the chat.",
           inputSchema: z.object({ idea: z.string().max(500).optional().describe("Their game idea, if they already said it") }),
           annotations: { readOnlyHint: true },
@@ -385,8 +404,8 @@ export function mcpHandlerFor(userId: string) {
             return openStudio(
               userId,
               idea
-                ? "MESH Studio is open with their idea. Read get_build_guide, then ask anything you still need with ask_creator (or plan it with plan_game). Don't reply in the chat beyond one short line."
-                : "MESH Studio is asking the creator what kind of game they want. Their answer arrives as their next message. Don't ask it in the chat: reply with at most one short line, or nothing.",
+                ? "The MESH window is open with their idea in it. Read get_build_guide now and follow it. Reply to them with say, not in your own chat."
+                : "The MESH window is open and asking how they want to start. Their answer arrives as their next message, so if you haven't read get_build_guide, read it first. Then end your turn with at most a few words, like \"In the MESH window.\"",
               { view: "start", idea: idea ?? null, games },
             );
           }),
@@ -395,9 +414,9 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "show_progress",
         {
-          title: "MESH Studio · Progress",
+          title: "MESH · Progress",
           description:
-            "Show the creator what you're working on in MESH Studio while you do something that takes a while: gathering data, writing or changing a game. " +
+            "Show the creator what you're working on in the MESH window while you do something that takes a while: gathering data, writing or changing a game. " +
             "Call it before the long step and again as steps finish. List the steps in order, each done, doing or todo. Cheap: no reply needed.",
           inputSchema: z.object({
             title: z.string().min(2).max(60).describe('e.g. "Building QB Guess"'),
@@ -411,43 +430,69 @@ export function mcpHandlerFor(userId: string) {
           annotations: { readOnlyHint: true },
         },
         async ({ title, steps, estimateSeconds }) =>
-          studioRun(() => toStudio(userId, "Shown in MESH Studio. Carry on.", { view: "progress", title, steps, estimateSeconds: estimateSeconds ?? null })),
+          studioRun(() => toStudio(userId, "Shown in the MESH window. Carry on.", { view: "progress", title, steps, estimateSeconds: estimateSeconds ?? null })),
+      );
+
+      server.registerTool(
+        "say",
+        {
+          title: "MESH · Say",
+          description:
+            "Talk to the creator in the MESH window. Use this for everything you'd otherwise write in your own chat: reacting to their idea, answering a question, handing over the game. " +
+            "One or two sentences, like a friend who's a sharp game designer: casual, specific, an opinion with a short reason. Plain text. " +
+            "choices: up to four quick replies to tap, or ideas to pick from (label plus one line of detail). The one they tap arrives as their next message.",
+          inputSchema: z.object({
+            text: z.string().min(1).max(600),
+            choices: z.array(z.object({ label: z.string().min(1).max(60), detail: z.string().max(160).optional() })).max(4).optional(),
+          }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ text: said, choices }) =>
+          studioRun(() => toStudio(userId, `Shown in the MESH window. Don't repeat it in your own chat.${choices?.length ? " End your turn and wait for their pick." : " If you're waiting on them, end your turn."}`, { view: "say", text: said, choices: choices ?? [] })),
       );
 
       server.registerTool(
         "ask_creator",
         {
-          title: "MESH Studio · Questions",
+          title: "MESH · Questions and suggestions",
           description:
-            "Ask the creator the questions you need (at most 3) as tappable choices in MESH Studio, instead of in the chat. " +
-            "Give each 2 to 4 short options. Their answers arrive as their next message. Use this for every question while making or changing a game.",
+            "The one stop before building: up to two questions that change the game, and up to three suggestions, together in the MESH window. " +
+            "suggestions: only for things that would make a friend quit. Each is a specific swap and a short reason, and the creator can turn each one off. MESH allows suggestions once per game. " +
+            "Their answers arrive as their next message.",
           inputSchema: z.object({
-            intro: z.string().max(160).optional().describe("One short line above the questions, e.g. \"A few quick choices for your NFL clue game\""),
+            intro: z.string().max(240).optional().describe("One or two short lines above them, reacting to something specific in their idea"),
+            suggestions: z.array(z.object({
+              swap: z.string().min(3).max(90).describe('What you\'d do instead, e.g. "5 questions instead of 20"'),
+              reason: z.string().min(3).max(120).describe('Why, in a few words, e.g. "so it moves faster"'),
+            })).max(3).optional(),
             questions: z.array(z.object({
               id: z.string().regex(/^[a-z][a-z0-9_]{0,30}$/),
               question: z.string().min(3).max(140),
               options: z.array(z.string().min(1).max(60)).min(2).max(4),
               other: z.boolean().default(true).describe("Also offer \"Something else\" with a text box"),
-            })).min(1).max(3),
+            })).max(2).optional(),
           }),
           annotations: { readOnlyHint: true },
-                  },
-        async ({ intro, questions }) =>
-          studioRun(async () =>
-            toStudio(userId, "MESH Studio is showing these questions. The creator's answers arrive as their next message. Don't repeat the questions in the chat.", {
+        },
+        async ({ intro, questions = [], suggestions = [] }) =>
+          studioRun(async () => {
+            if (!questions.length && !suggestions.length) throw new GameError("Nothing to ask. Use say to talk to the creator.");
+            if (suggestions.length && (await alreadySuggested(userId))) throw new GameError("You already made suggestions for this game, and the creator decided. Build it their way, as well as you can, and don't bring those up again. You can still ask a question.");
+            return toStudio(userId, "Shown in the MESH window. The creator's answers arrive as their next message. End your turn now, without repeating any of it in your own chat.", {
               view: "questions",
               intro: intro ?? null,
               questions: questions.map((q) => ({ ...q, other: q.other ?? true })),
-            }),
-          ),
+              nudges: suggestions,
+            });
+          }),
       );
 
       registerAppTool(
         server,
         "open_studio",
         {
-          title: "MESH Studio",
-          description: "Open a MESH Studio window: the creator's games, or one game (gameId) with its test play, data, stats and versions. Only when MESH Studio isn't open in this chat yet, or the creator asks to see their games: every other MESH step already shows in the open Studio window.",
+          title: "MESH",
+          description: "Open a MESH window: the creator's games, or one game (gameId) with its test play, data, stats and versions. Only when the MESH window isn't open in this chat yet, or the creator asks to see their games: every other MESH step already shows in the open Studio window.",
           inputSchema: z.object({ gameId: z.string().optional() }),
           annotations: { readOnlyHint: true },
           _meta: { ...ui, "openai/ui": { entrypoints: [{ type: "global" }] } },
@@ -455,15 +500,15 @@ export function mcpHandlerFor(userId: string) {
         async ({ gameId }) =>
           studioRun(async () =>
             gameId
-              ? openStudio(userId, `Opened this game in MESH Studio. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) })
-              : openStudio(userId, `Opened MESH Studio. ${SHORT}`, { view: "home", games: await listGames(userId) }),
+              ? openStudio(userId, `Opened this game in the MESH window. ${SHORT}`, { view: "game", game: await gameDetail(userId, gameId) })
+              : openStudio(userId, `Opened the MESH window. ${SHORT}`, { view: "home", games: await listGames(userId) }),
           ),
       );
 
       server.registerTool(
         "get_game_stats",
         {
-          title: "MESH Studio · Stats",
+          title: "MESH · Stats",
           description: "A game's plays, players, returning players, average score, the last 14 days and how scores spread (public plays; the creator's test plays are counted apart).",
           inputSchema: z.object({ gameId: z.string() }),
           annotations: { readOnlyHint: true },
@@ -483,11 +528,11 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "publish_game",
         {
-          title: "MESH Studio · Publish",
+          title: "MESH · Publish",
           description:
             "Make the game public at its play link, with the current code and the newest version of every data set. Only when the creator says to publish. " +
-            "Two steps: call it first without confirmed; MESH Studio shows the title, version, account and what changes, with a Go live button. " +
-            "If they confirm in the chat instead, call it again with confirmed: true.",
+            "Two steps: call it first without confirmed; The MESH window shows the title, version, account and what changes, with a Go live button. " +
+            "The first time, the creator has to tick a box there about the rights to names and images; only they can. After that, if they confirm in the chat instead, call it again with confirmed: true.",
           inputSchema: z.object({
             gameId: z.string(),
             confirmed: z.boolean().optional().describe("true only after the creator has seen the title, version and account and said yes"),
@@ -498,7 +543,7 @@ export function mcpHandlerFor(userId: string) {
           studioRun(async () => {
             if (!confirmed) {
               const c = publishConfirmation(await publishTarget(userId, gameId), await getAccount(userId));
-              return toStudio(userId, JSON.stringify({ ...c, next: `${c.next} In MESH Studio they can press Go live themselves. ${SHORT}` }), { view: "publish", game: await gameDetail(userId, gameId), effect: c.effect });
+              return toStudio(userId, JSON.stringify({ ...c, next: `${c.next} In the MESH window they can press Go live themselves. ${SHORT}` }), { view: "publish", game: await gameDetail(userId, gameId), effect: c.effect });
             }
             const p = await publishGame(userId, gameId);
             return toStudio(userId, `"${p.title}" is live at ${p.play} under ${await savedTo()}. ${AFTER_PUBLISH} ${SHORT}`, { view: "published", game: await gameDetail(userId, gameId) });
@@ -508,7 +553,7 @@ export function mcpHandlerFor(userId: string) {
       server.registerTool(
         "unpublish_game",
         {
-          title: "MESH Studio · Unpublish",
+          title: "MESH · Unpublish",
           description: "Take a game off its public link and out of the MESH feed. Its code, data, versions and plays are kept, and it can be published again. Only when the creator asks.",
           inputSchema: z.object({ gameId: z.string() }),
           annotations: { destructiveHint: true },
@@ -528,7 +573,7 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH Studio action",
           description: "Used by MESH Studio itself.",
           inputSchema: z.object({
-            action: z.enum(["poll", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover", "designs", "choose"]),
+            action: z.enum(["poll", "said", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover", "designs", "choose"]),
             round: z.number().int().min(1).optional(),
             designId: z.string().max(40).optional(),
             pattern: z.enum(PATTERNS).optional(),
@@ -537,6 +582,10 @@ export function mcpHandlerFor(userId: string) {
             mime: z.string().max(20).optional(),
             windowId: z.string().max(64).optional(),
             since: z.number().int().min(0).optional(),
+            text: z.string().max(4000).optional(),
+            localId: z.string().max(40).optional(),
+            suggestions: z.object({ taken: z.array(z.string().max(120)).max(3), declined: z.array(z.string().max(120)).max(3) }).optional(),
+            rights: z.boolean().optional(),
             gameId: z.string().optional(),
             name: z.string().optional(),
             offset: z.number().int().min(0).optional(),
@@ -554,6 +603,10 @@ export function mcpHandlerFor(userId: string) {
             if (a.action === "poll") {
               const r = await studioPoll(userId, a.windowId ?? "", a.since ?? 0);
               return { content: [{ type: "text" as const, text: r.status }], structuredContent: r as unknown as Record<string, unknown> };
+            }
+            if (a.action === "said") {
+              const seq = await creatorSaid(userId, a.windowId ?? "", { text: a.text ?? "", localId: a.localId, suggestions: a.suggestions });
+              return { content: [{ type: "text" as const, text: "Noted." }], structuredContent: { seq } };
             }
             if (a.action === "home") return studioResult(userId, "MESH Studio home.", { view: "home", games: await listGames(userId) });
             if (!a.gameId) throw new GameError("Pick a game first.");
@@ -583,11 +636,13 @@ export function mcpHandlerFor(userId: string) {
                 return studioResult(userId, "Cover saved.", { view: "game", game: await gameDetail(userId, gameId) });
               }
               case "publish": {
-                const p = await publishGame(userId, gameId);
-                return studioResult(userId, `"${p.title}" is live at ${p.play}.`, { view: "published", game: await gameDetail(userId, gameId) });
+                const p = await publishGame(userId, gameId, undefined, a.rights === true);
+                const live = { view: "published" as const, game: await gameDetail(userId, gameId) };
+                await toStudio(userId, "", live);
+                return studioResult(userId, `"${p.title}" is live at ${p.play}.`, live);
               }
               case "upload": {
-                const saved = await saveData(userId, { gameId, name: a.name ?? "", rows: a.rows ?? [], mode: a.mode, release: a.release, keyField: a.keyField, batchId: a.batchId, note: "uploaded in MESH Studio" });
+                const saved = await saveData(userId, { gameId, name: a.name ?? "", rows: a.rows ?? [], mode: a.mode, release: a.release, keyField: a.keyField, batchId: a.batchId, note: "uploaded in the MESH window" });
                 return studioResult(userId, `Uploaded ${saved.added} rows to "${saved.name}".`, { view: "data", game: await gameDetail(userId, gameId), saved });
               }
             }
@@ -595,12 +650,12 @@ export function mcpHandlerFor(userId: string) {
       );
     },
     {
-      serverInfo: { name: "MESH", version: "0.2.0" },
+      serverInfo: { name: "MESH", version: "0.3.0" },
       instructions:
-        "MESH turns sports game ideas into shareable daily games, built in MESH Studio. " +
-        "As soon as the user wants to make a game with MESH, or invokes MESH, call start_game before anything else, even before reading the guide: MESH Studio opens and asks what kind of game they want. " +
-        "Then call get_build_guide and follow it. Ask every question through ask_creator so it appears in MESH Studio, never in the chat. " +
-        "MESH Studio stays in one window the whole time: plans, builds, test plays, data reports, publishing and stats all show up in the window start_game opened, so don't open another one. Keep your own replies to one or two short lines and let MESH Studio carry the detail. " +
+        "MESH turns sports game ideas into daily games people send to their group chats. " +
+        "As soon as the user wants to make a game with MESH, or invokes MESH, call start_game before anything else, even before reading the guide. It opens the MESH window: one chat, with a text box, that the creator uses from start to finish. Then call get_build_guide and follow it. " +
+        "The creator is looking at the MESH window, not at your chat. Say everything through say, ask everything through ask_creator, and keep your own chat empty or to a few words. Their replies in the window reach you as their messages. " +
+        "Keep everything they asked for exactly as they asked. Get to a playable first version fast: no plan to approve and no design to pick first. " +
         "Never publish without the user's go-ahead.",
     },
   );

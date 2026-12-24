@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Cover } from "@/app/Cover";
-import { dataSummary } from "@/lib/data";
+import { dataSummary, newestPuzzlesEnd, utcToday } from "@/lib/data";
+import { addDays, daysBetween, puzzleState } from "@/lib/puzzles";
+import { RIGHTS } from "@/lib/rights";
 import { GameError, gameUrls, listVersions, ownedGame, ownGameAnyState, pendingChanges } from "@/lib/games";
 import { takenDownMessage } from "@/lib/moderation";
 import { statsFor } from "@/lib/plays";
@@ -10,6 +12,7 @@ import { goLive, removeGame, restore, takeOffline } from "../actions";
 import { BarChart } from "../BarChart";
 import { StatusPill } from "../StatusPill";
 import { ActionForm, CopyLink } from "../ui";
+import { Puzzles } from "./Puzzles";
 
 export const dynamic = "force-dynamic";
 
@@ -36,12 +39,16 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
   if (!g) notFound();
   const built = g.currentVersion > 0;
   const live = g.status === "published";
-  const [changes, data, stats, versions] = await Promise.all([
+  const [saved, changes, data, stats, versions] = await Promise.all([
+    newestPuzzlesEnd(g.id),
     pendingChanges(g),
     dataSummary(g.id, g.publishedData, live),
     statsFor(user.id, g.id),
     built ? listVersions(user.id, g.id) : Promise.resolve([]),
   ]);
+  const today = utcToday();
+  const running = live ? puzzleState(g.puzzlesEnd, today) : null;
+  const dailySet = data.find((d) => d.release === "daily");
   const urls = gameUrls(g);
   const s = stats.last90Days;
   const latestData = Object.fromEntries(data.map((d) => [d.name, d.version]));
@@ -91,7 +98,14 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
                   <li key={d.name}>Data “{d.name}”: <b>version {d.version}</b>, {d.rows.toLocaleString()} rows{d.live ? <span className="text-ink2"> (players have version {d.live})</span> : null}</li>
                 ))}
               </ul>
-              <ActionForm action={goLive} fields={{ gameId: g.id, version: g.currentVersion, data: JSON.stringify(latestData) }} label={live ? "Put these live" : "Go live"} busyLabel="Going live…" className="btn btn-lime btn-sm self-start" />
+              <ActionForm action={goLive} fields={{ gameId: g.id, version: g.currentVersion, data: JSON.stringify(latestData) }} label={live ? "Put these live" : "Go live"} busyLabel="Going live…" className="btn btn-lime btn-sm self-start">
+                {!g.rightsConfirmedAt && (
+                  <label className="flex cursor-pointer items-start gap-3 text-sm">
+                    <input type="checkbox" name="rights" required className="mt-0.5 h-5 w-5 shrink-0" />
+                    <span>{RIGHTS.text} <Link href="/rules" target="_blank">Read the rules</Link></span>
+                  </label>
+                )}
+              </ActionForm>
               <p className="text-[13px] text-ink2">Everything above goes live together. Try the draft first.</p>
             </>
           ) : (
@@ -102,6 +116,19 @@ export default async function StudioGame({ params, searchParams }: { params: Pro
           )}
         </div>
       </section>
+
+      {dailySet && saved && (
+        <section id="puzzles" className="card flex scroll-mt-24 flex-col gap-3">
+          <h2 className="d text-[20px]">Puzzles</h2>
+          <p>
+            {running?.ended ? <b>This game ran out of puzzles on {day(running.end)}, so it’s off MESH for now. Add more to bring it back.</b>
+              : running ? <>Players have puzzles through <b>{day(running.end)}</b>{running.daysLeft <= 14 ? <b>, {running.daysLeft === 0 ? "which is today" : `${running.daysLeft} ${running.daysLeft === 1 ? "day" : "days"} away`}</b> : null}.</>
+              : <>Puzzles are saved through <b>{day(saved)}</b>.</>}
+            {running && saved > running.end ? <> You’ve added more, through {day(saved)}. Put them live above.</> : null}
+          </p>
+          <Puzzles game={{ id: g.id, title: g.title }} set={dailySet.name} next={saved >= today ? addDays(saved, 1) : today} ahead={Math.max(0, daysBetween(today, saved))} />
+        </section>
+      )}
 
       <section aria-labelledby="stats" className="flex flex-col gap-3">
         <h2 id="stats" className="d text-[24px]">Stats <span className="text-[15px] font-semibold text-ink2" style={{ fontFamily: "var(--font-sans)", letterSpacing: 0 }}>last 90 days, plays that count</span></h2>

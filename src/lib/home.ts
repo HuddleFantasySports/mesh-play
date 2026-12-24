@@ -4,6 +4,8 @@ import { db } from "./db";
 import { homeSections, topGames, type RankedGame } from "./rank";
 import { topCreators } from "./creators";
 import { inferSport, type Sport } from "./sport";
+import { lastLiveDay } from "./puzzles";
+import { utcToday } from "./data";
 
 /** Published games with how many different players they had this past week and today (UTC). */
 export type ListedGame = RankedGame & { by: string | null; sport: Sport; cover: unknown };
@@ -27,7 +29,7 @@ export async function rankedGames(): Promise<ListedGame[]> {
       group by game_id
     ) p on p.game_id = g.id
     left join creator_profiles c on c.user_id = g.owner_id
-    where g.status = 'published'
+    where g.status = 'published' and (g.puzzles_end is null or g.puzzles_end >= ${lastLiveDay(utcToday())})
     order by g.published_at desc nulls last
     limit 500`);
   return rows.map((r) => ({

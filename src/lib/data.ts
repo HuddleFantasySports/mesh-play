@@ -6,6 +6,7 @@ import { DATA_LIMITS, normalizeRows, releasedRows, reportData, type DataReport }
 import { GameError } from "./errors";
 import { takenDownMessage } from "./moderation";
 import { BATCH_WINDOW_MINUTES, planSave } from "./data-batch";
+import { addDays, checkBanks, MAX_DAYS_AHEAD, puzzlesEnd } from "./puzzles";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -106,6 +107,8 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
     const rows = keep ? [...(latest?.rows ?? []), ...incoming] : incoming;
     const release = input.release ?? latest?.release ?? "all";
     const report = reportData(rows, { release, keyField: input.keyField ?? latest?.keyField, today: utcToday() });
+    const furthest = addDays(utcToday(), MAX_DAYS_AHEAD);
+    if (report.days && report.days.last > furthest) throw new GameError(`Puzzles can be scheduled up to six months ahead (${furthest}). These run to ${report.days.last}. Save fewer days and add more later.`);
     const blocking = report.issues.filter((i) => i.level === "fail");
     if (blocking.length) throw new GameError(blocking.map((i) => i.text).join("\n"));
 
@@ -144,6 +147,25 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
   }
   throw new GameError("Other saves to this data set kept arriving at the same time. Send this batch again.");
 }
+
+/** The newest rows of every data set a game has. */
+async function newestSets(gameId: string) {
+  const names = Object.keys(await latestData(gameId));
+  const rows = await Promise.all(names.map((name) => versionRow(gameId, name)));
+  return rows.filter((r): r is DataRow => !!r);
+}
+
+/** The last day the newest data has a puzzle for, or null when the game has no daily data. */
+export const newestPuzzlesEnd = async (gameId: string) => puzzlesEnd(await newestSets(gameId));
+
+/** The last day the live versions of a game's data have a puzzle for. */
+export async function servedPuzzlesEnd(gameId: string, live: Record<string, number> | null) {
+  const rows = await Promise.all(Object.entries(live ?? {}).map(([name, version]) => versionRow(gameId, name, version)));
+  return puzzlesEnd(rows.filter((r): r is DataRow => !!r));
+}
+
+/** Whether a game's questions and answer lists hold up together (lib/puzzles.ts checkBanks). */
+export const bankIssues = async (gameId: string) => checkBanks(await newestSets(gameId));
 
 /** One data set for the creator: its report and a page of rows. */
 export async function getDataSet(ownerId: string, gameId: string, name: string, opts: { version?: number; offset?: number; limit?: number } = {}) {

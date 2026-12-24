@@ -10,6 +10,8 @@ import { Cover } from "../../Cover";
 import { Icon } from "../../icons";
 import { SiteFooter } from "../../SiteHeader";
 import { APP_URL } from "@/lib/env";
+import { utcToday } from "@/lib/data";
+import { hasEnded } from "@/lib/puzzles";
 import { releaseKey } from "@/lib/frame";
 import { GameTile, playsLabel } from "../../GameTile";
 import { GameFrame } from "../GameFrame";
@@ -68,6 +70,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
   const others = all.filter((g) => g.id !== game.id);
   const more = [...others.filter((g) => me && g.sport === me.sport), ...others.filter((g) => !me || g.sport !== me.sport)].slice(0, 4);
   const cadence = game.plan?.cadence;
+  const ended = hasEnded(game.puzzlesEnd, utcToday());
   const how = game.plan?.howToPlay ?? [];
   const shareUrl = `${APP_URL}/g/${slug}`;
   const label = [by ? `by @${by}` : null, playsLabel(game.plays)].filter(Boolean).join(" · ");
@@ -78,7 +81,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
       <main className="page9 isolate">
         <div className="amb" style={{ "--c": resolveCover(game.id, game.cover).bg } as React.CSSProperties} />
         <Link className="back" href="/play"><Icon n="back" size={16} />Play</Link>
-        {c && <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} />}
+        {c && !ended && <ChallengeBanner score={c.score} maxScore={c.maxScore} day={c.day} />}
         <div className="gtop">
           <div className="gcov"><Cover id={game.id} title={game.title} cover={game.cover} mini className="!absolute inset-0" /></div>
           <div>
@@ -86,9 +89,15 @@ export default async function PlayPage({ params, searchParams }: Props) {
             <h1 className="gtitle">{game.title}</h1>
             {by && <div className="byline"><span className="av9" aria-hidden="true">{by[0]}</span><span>Made by <Link href={`/u/${by}`}><b>@{by}</b></Link></span></div>}
             {game.description && <p className="gdesc">{game.description}</p>}
-            <GameActions game={tile} label={label} report={report}>
+            {ended ? (
+              <div className="card mt-5 flex flex-col items-start gap-3">
+                <span className="d text-[24px]">No new puzzles right now</span>
+                <span className="text-ink2">This game has run through all its puzzles. If its creator adds more, it picks up right here.</span>
+                <Link className="btn btn-lime" href="/play">Find another game</Link>
+              </div>
+            ) : <GameActions game={tile} label={label} report={report}>
               <GameFrame gameId={game.id} version={found.version} src={`/g/${slug}/frame?v=${releaseKey(found.version, game.publishedData)}`} title={game.title} shareUrl={shareUrl} stage="live" />
-            </GameActions>
+            </GameActions>}
             <div className="counts">
               <span><b className="num">{game.plays.toLocaleString()}</b>{game.plays === 1 ? "play" : "plays"}</span>
               {me && me.playersToday > 0 && <span><b className="num">{me.playersToday.toLocaleString()}</b>playing today</span>}

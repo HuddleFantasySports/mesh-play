@@ -1,7 +1,9 @@
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { checkHandle, cleanBio } from "./handle";
 import { GameError } from "./errors";
+import { lastLiveDay } from "./puzzles";
+import { utcToday } from "./data";
 
 export type Profile = { handle: string; bio: string };
 
@@ -54,7 +56,7 @@ export async function creatorPage(handle: string) {
   const games = await db
     .select({ id: schema.games.id, slug: schema.games.slug, title: schema.games.title, description: schema.games.description, plays: schema.games.plays, plan: schema.games.plan })
     .from(schema.games)
-    .where(and(eq(schema.games.ownerId, p.userId), eq(schema.games.status, "published")))
+    .where(and(eq(schema.games.ownerId, p.userId), eq(schema.games.status, "published"), or(isNull(schema.games.puzzlesEnd), gte(schema.games.puzzlesEnd, lastLiveDay(utcToday())))))
     .orderBy(desc(schema.games.plays))
     .limit(60);
   return {
@@ -72,7 +74,7 @@ export async function topCreators(limit = 8) {
   const { rows } = await db.execute<{ handle: string; bio: string; games: number; players: number }>(sql`
     select c.handle, c.bio, count(distinct g.id)::int as games, coalesce(sum(p.players), 0)::int as players
     from creator_profiles c
-    join games g on g.owner_id = c.user_id and g.status = 'published'
+    join games g on g.owner_id = c.user_id and g.status = 'published' and (g.puzzles_end is null or g.puzzles_end >= ${lastLiveDay(utcToday())})
     left join (
       select game_id, count(distinct player_id) as players from plays where stage = 'live' and counted and created_at >= ${since} group by game_id
     ) p on p.game_id = g.id

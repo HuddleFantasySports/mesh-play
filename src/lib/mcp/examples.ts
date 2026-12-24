@@ -1,6 +1,12 @@
 // Small, complete games the AI can study and adapt. Keep them short and correct:
 // the AI copies their patterns (kit calls, daily logic, end screen, share).
+import { RARITY_FIVE } from "./rarity-example";
+
 export const EXAMPLES: Record<string, { description: string; html: string }> = {
+  "rarity-five": {
+    description: "The one to start from for most games. Daily: five questions with many answers, 20 seconds each, rarer answers score more, wrong guesses only cost time, a reaction to every answer, and a scorecard to share. Reads \"puzzles\" (daily: { date, questions: [{ prompt, bank }] }) and \"answers\" ({ bank, name, aliases, points, note })",
+    html: RARITY_FIVE,
+  },
   "name-the-player": {
     description: "Daily: name any player who fits a team + position. Checks answers with MESH.players.check. Shows the kit basics: ready, daily seed, save/load, finish, share.",
     html: `<!doctype html>

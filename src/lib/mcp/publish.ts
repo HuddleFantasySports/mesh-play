@@ -10,6 +10,8 @@ type PublishTarget = {
   currentVersion: number;
   publishedVersion: number | null;
   play: string;
+  /** The creator already ticked the rights box for this game. */
+  rightsConfirmed: boolean;
 };
 
 /** What the AI must show the creator before a game goes public. Nothing is published by this step. */
@@ -30,8 +32,10 @@ export function publishConfirmation(game: PublishTarget, account: Account) {
     play: game.play,
     effect,
     next:
-      `Nothing is public yet. Show the creator the title, version and account above, and ask them to confirm. ` +
-      `Call publish_game again with confirmed: true only after they say yes. ` +
+      `Nothing is public yet. The MESH window shows the creator what goes live, with a Go live button. ` +
+      (game.rightsConfirmed
+        ? `If they say yes in the chat instead, call publish_game again with confirmed: true. `
+        : `They have to tick a box there first, confirming they have the rights to the names and images in the game. Only they can tick it, so don't try to publish for them. `) +
       `If it's the wrong account, don't publish: they should disconnect MESH in their AI app and connect again, ` +
       `using "Not you?" on the MESH connect screen to sign in to the right account.`,
   };

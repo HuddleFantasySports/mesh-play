@@ -4,7 +4,10 @@ import { db, schema } from "./db";
 import type { GamePlan } from "./db/schema";
 import { APP_URL, LIMITS } from "./env";
 import { checkGame, failures, type Check } from "./checks";
-import { latestData } from "./data";
+import { bankIssues, latestData, newestPuzzlesEnd, utcToday } from "./data";
+import { takenName } from "./names";
+import { puzzleState } from "./puzzles";
+import { RIGHTS, RIGHTS_NEEDED } from "./rights";
 import { GameError } from "./errors";
 import { limitCreator } from "./ratelimit";
 import { requireAge } from "./ages";
@@ -59,6 +62,12 @@ export async function ownedGame(ownerId: string, gameId: string) {
   return g;
 }
 
+/** A title can't be another game's exact name. */
+function checkTitle(title: string | undefined) {
+  const taken = title && takenName(title);
+  if (taken) throw new GameError(`${taken} is already the name of another game, so this one needs its own. The idea can stay the same: suggest a couple of names to the creator, or pick one that fits.`);
+}
+
 async function checkDailyLimit(ownerId: string) {
   await requireAge(ownerId, APP_URL);
   const since = new Date(Date.now() - 864e5);
@@ -71,6 +80,7 @@ async function checkDailyLimit(ownerId: string) {
 
 /** Start a game from an agreed plan, before any code exists (version 0), or update an existing game's plan. */
 export async function planGame(ownerId: string, input: { gameId?: string; title: string; description: string; plan: GamePlan }) {
+  checkTitle(input.title);
   if (input.gameId) {
     const g = await ownedGame(ownerId, input.gameId);
     await db.update(schema.games).set({ title: input.title, description: input.description, plan: input.plan, updatedAt: new Date() }).where(eq(schema.games.id, g.id));
@@ -87,6 +97,10 @@ export async function planGame(ownerId: string, input: { gameId?: string; title:
 async function runChecks(gameId: string | null, html: string, cadence?: GamePlan["cadence"]) {
   const datasets = gameId ? Object.keys(await latestData(gameId)) : [];
   const checks = checkGame(html, { datasets, cadence });
+  if (gameId) {
+    const issues = await bankIssues(gameId);
+    checks.push(...issues.map((i, n) => ({ id: `answers-${n}`, label: "Questions and answers fit together", level: i.level, detail: i.text })));
+  }
   const failed = failures(checks);
   if (failed.length) throw new GameError(failed.map((c) => c.detail ?? c.label).join("\n"), checks);
   return checks;
@@ -98,6 +112,7 @@ export async function createGame(ownerId: string, input: { gameId?: string; titl
     const g = await ownedGame(ownerId, input.gameId);
     return updateGame(ownerId, { gameId: g.id, html: input.html, title: input.title, description: input.description, note: g.currentVersion ? "" : "first build" });
   }
+  checkTitle(input.title);
   await limitCreator("saveCode", ownerId);
   const checks = await runChecks(null, input.html);
   await checkDailyLimit(ownerId);
@@ -111,6 +126,7 @@ export async function createGame(ownerId: string, input: { gameId?: string; titl
 
 export async function updateGame(ownerId: string, input: { gameId: string; html?: string; title?: string; description?: string; note?: string }) {
   const g = await ownedGame(ownerId, input.gameId);
+  if (input.title !== g.title) checkTitle(input.title);
   let version = g.currentVersion;
   let checks: Check[] | undefined;
   if (input.html) {
@@ -143,16 +159,21 @@ export async function publishTarget(ownerId: string, gameId: string) {
   const g = await ownedGame(ownerId, gameId);
   if (g.currentVersion === 0) throw new GameError("This game hasn't been built yet. Build it with create_game first.");
   await limitCreator("publish", ownerId);
-  return { title: g.title, status: g.status, currentVersion: g.currentVersion, publishedVersion: g.publishedVersion, changes: await pendingChanges(g), ...gameUrls(g) };
+  return { rightsConfirmed: !!g.rightsConfirmedAt, title: g.title, status: g.status, currentVersion: g.currentVersion, publishedVersion: g.publishedVersion, changes: await pendingChanges(g), ...gameUrls(g) };
 }
 
 /**
  * Puts the current code and the latest version of every data set live together.
+ * The first time, the creator has to confirm the rights box (`rights`): only the MESH window and the website can send that, never the AI.
  * With `expect` (what the creator was shown: code version and data set versions), nothing goes live if either changed since.
  */
-export async function publishGame(ownerId: string, gameId: string, expect?: { version: number; data: Record<string, number> }) {
+export async function publishGame(ownerId: string, gameId: string, expect?: { version: number; data: Record<string, number> }, rights = false) {
   const g = await ownedGame(ownerId, gameId);
   if (g.currentVersion === 0) throw new GameError("This game hasn't been built yet. Build it with create_game first.");
+  if (!g.rightsConfirmedAt && !rights) throw new GameError(RIGHTS_NEEDED);
+  checkTitle(g.title);
+  const broken = (await bankIssues(g.id)).filter((i) => i.level === "fail");
+  if (broken.length) throw new GameError(broken.map((i) => i.text).join("\n"));
   const data = await latestData(g.id);
   const publishedData = Object.fromEntries(Object.values(data).map((d) => [d.name, d.version]));
   if (expect && (expect.version !== g.currentVersion || !sameVersions(expect.data, publishedData))) {
@@ -160,7 +181,10 @@ export async function publishGame(ownerId: string, gameId: string, expect?: { ve
   }
   await db
     .update(schema.games)
-    .set({ status: "published", publishedVersion: g.currentVersion, publishedData, publishedAt: g.publishedAt ?? new Date(), updatedAt: new Date() })
+    .set({
+      ...(g.rightsConfirmedAt ? {} : { rightsConfirmedAt: new Date(), rightsVersion: RIGHTS.version }),
+      puzzlesEnd: await newestPuzzlesEnd(g.id),
+      status: "published", publishedVersion: g.currentVersion, publishedData, publishedAt: g.publishedAt ?? new Date(), updatedAt: new Date() })
     // Never over a takedown that landed after ownedGame read the game.
     .where(and(eq(schema.games.id, g.id), ne(schema.games.status, "removed")));
   return { id: g.id, slug: g.slug, title: g.title, version: g.currentVersion, data: publishedData, ...gameUrls(g) };
@@ -207,6 +231,7 @@ export async function listGames(ownerId: string) {
       cover: g.cover ?? null,
       removedReason: g.status === "removed" ? g.removedReason ?? "" : null,
       plays: g.plays,
+      puzzles: g.status === "published" ? puzzleState(g.puzzlesEnd, utcToday()) : null,
       unpublishedChanges: g.status === "published" ? (await pendingChanges(g)).any : false,
       updatedAt: g.updatedAt.toISOString(),
       ...gameUrls(g),

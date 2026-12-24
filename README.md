@@ -41,6 +41,16 @@ resource. The card calls the app-only `studio` tool for its own actions and fetc
 data and plays from the API directly. Test plays run in a nested sandboxed frame inside the card.
 Hosts without MCP Apps get the same tools with text results.
 
+The window is one conversation. The creator types there, the AI answers through `say` and `ask_creator`,
+and each message is kept in `studio_events`. Data, looks, stats and versions open as a page over the chat.
+
+### Puzzles running out
+
+A daily game can hold up to six months of puzzles. `/api/cron/puzzles` runs once a day (`vercel.json`) and
+emails creators at 14 days left, then daily for the last week. It needs `CRON_SECRET`, `RESEND_API_KEY` and
+`MAIL_FROM`; without them nothing is sent. Once puzzles run out, the game comes off Home and Play until more
+are published. The rules are in `src/lib/puzzles.ts`.
+
 ## Run it locally
 
 1. `npm install`
