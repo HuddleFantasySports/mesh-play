@@ -1,9 +1,10 @@
 // The MESH window inside the creator's AI chat: one conversation, from the idea to a live game. start_game
-// opens it, and every later MESH step joins the thread. Data, versions, stats and looks open over it when needed.
+// opens it, and every later MESH step joins the thread. The look, the questions and the gameplay are all refined in it.
+// Only side jobs (your games, the cover, a file, older versions) open a page over it.
 import { App } from "@modelcontextprotocol/ext-apps";
-import type { Choice, DataRows, DesignCard, DesignRound, GameDetail, GameListItem, Nudge, Progress, Question, SavedData, Stats, StudioPayload, ThreadEvent, Version } from "./types";
+import type { Choice, DesignCard, DesignRound, GameDetail, GameListItem, Nudge, Progress, Question, Stats, StudioPayload, ThreadEvent, Version } from "./types";
 import { SCREEN } from "../lib/design/rules";
-import type { Check } from "../lib/checks";
+import type { QuestionList } from "../lib/question-list";
 import { batches, guessDaily, nameFromFile, parseFile } from "./parse";
 import { RIGHTS } from "../lib/rights";
 import { COVERS, coverArtSvg, coverImageUrl, PATTERN_LABEL, PATTERNS, resolveCover, type Pattern } from "../lib/cover";
@@ -54,7 +55,7 @@ const localDay = () => {
 const root = document.getElementById("root")!;
 const shell = h("div", { class: "mesh" });
 const top = h("div", { class: "top" });
-// The conversation, and the page that opens over it (data, stats, versions, looks).
+// The conversation, and the page that opens over it for side jobs.
 const thread = h("div", { class: "thread", role: "log", "aria-label": "Conversation with MESH" });
 const body = h("div", { class: "body" });
 const panelBar = h("div", { class: "panelbar" });
@@ -83,7 +84,10 @@ function renderFsNudge() {
 }
 const composerBox = h("textarea", { rows: 1, maxlength: 2000, placeholder: "Message MESH", "aria-label": "Message MESH" }) as HTMLTextAreaElement;
 const composerSend = btn("↑", () => sendComposer(), "send", { "aria-label": "Send", disabled: true });
-const composer = h("div", { class: "composer" }, h("div", { class: "composerin" }, composerBox, composerSend));
+// What the creator can do next with the game they're making, always in reach above the message box.
+const dock = h("div", { class: "dock" });
+dock.hidden = true;
+const composer = h("div", { class: "composer" }, dock, h("div", { class: "composerin" }, composerBox, composerSend));
 composerBox.addEventListener("input", () => {
   composerSend.toggleAttribute("disabled", !composerBox.value.trim());
   composerBox.style.height = "auto";
@@ -205,10 +209,17 @@ function tellChat(note: string) {
   const text = `Done by the creator in MESH Studio (no reply needed):\n${doneHere.slice(-8).map((n) => `- ${n}`).join("\n")}`;
   app.updateModelContext({ content: [{ type: "text", text }] }).catch(() => {});
 }
+/** A game opened from "Your games": their AI hasn't seen it yet, so the next message names it. */
+let openedGame: GameDetail | null = null;
+/** Whether the look has come up, so publishing only asks about it once, and only if it hasn't. */
+let lookCameUp = false;
+const ABOUT_LOOK = /\b(looks?|colou?rs?|designs?|styled?|theme|fonts?|scoreboard|retro|vintage|neon|dark mode)\b/i;
 /** Sends what the creator said to their AI, and shows it in the conversation. */
 async function ask(text: string, opts: { shown?: string; suggestions?: { taken: string[]; declined: string[] } } = {}) {
   const shown = opts.shown ?? text.replace(/ \((?:gameId|designId) \w+\)/g, "");
   if (opening) { text = `${opening}. ${text}`; opening = null; }
+  if (openedGame) { text = `I'm working on my MESH game "${openedGame.title}" (gameId ${openedGame.id}). ${text}`; openedGame = null; }
+  if (ABOUT_LOOK.test(text)) lookCameUp = true;
   sayAfterGame = false;
   const localId = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   mine.add(localId);
@@ -223,20 +234,6 @@ async function ask(text: string, opts: { shown?: string; suggestions?: { taken: 
   } catch {
     /* the host may still deliver it */
   }
-}
-/** A box in MESH Studio for the creator to say what they want, instead of typing in the chat. */
-function askBox(heading: string, placeholder: string, back: () => void, send: (said: string) => void) {
-  stopPreview?.();
-  const box = h("textarea", { rows: 3, maxlength: 600, placeholder, "aria-label": heading }) as HTMLTextAreaElement;
-  const go = btn("Send", () => { const t = box.value.trim(); if (t) send(t); }, "btn primary", { disabled: true });
-  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
-  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); });
-  show(
-    h("div", { class: "row" }, btn("← Back", back, "btn small")),
-    h("h1", null, heading),
-    h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)),
-  );
-  box.focus();
 }
 async function open(url: string) {
   try {
@@ -273,32 +270,9 @@ function thumb(g: { id: string; cover?: unknown; status: string; previewKey?: st
   const c = resolveCover(g.id, cover);
   return h("span", { class: "thumb", style: `background:${c.bg}`, "aria-hidden": "true" }, coverArt(g.id, cover, keyOf(g)));
 }
-function gameHeader(g: GameDetail, sub?: Child, onCover?: () => void) {
-  const c = resolveCover(g.id, g.cover);
-  return h("div", { class: `cover${c.image ? " image" : ""}`, style: `background:${c.bg};color:${c.fg}` },
-    coverArt(g.id, g.cover, keyOf(g)),
-    h("div", { class: "row wrap" }, statusPill(g, g.changes.any), g.built ? h("span", { class: "pill" }, `Version ${g.version}`) : null, sub ?? null),
-    onCover ? btn("Edit cover", onCover, "btn small edit") : null,
-    h("h1", { style: "margin-top:44px" }, g.title),
-    g.description ? h("p", null, g.description) : null,
-  );
-}
 function stepsList(steps: { label: string; state: "todo" | "doing" | "done" | "fail"; meta?: string }[]) {
   return h("div", { class: "steps", role: "list", "aria-live": "polite" },
     steps.map((s) => h("div", { class: `step ${s.state}`, role: "listitem" }, h("span", { class: "dot", "aria-hidden": "true" }), s.label, s.meta ? h("span", { class: "meta" }, s.meta) : null)),
-  );
-}
-function checksReport(checks: Check[]) {
-  const warn = checks.filter((c) => c.level === "warn").length;
-  const fail = checks.filter((c) => c.level === "fail").length;
-  const passed = checks.length - warn - fail;
-  const summary = fail ? `${fail} problem${fail > 1 ? "s" : ""} to fix` : `${passed} MESH checks passed${warn ? ` · ${warn} suggestion${warn > 1 ? "s" : ""}` : ""}`;
-  return h("details", { class: "card", open: warn + fail > 0 },
-    h("summary", { class: "row" }, h("span", { class: "eyebrow grow" }, "Build report"), h("span", { class: "faint" }, summary)),
-    h("div", { class: "checks", style: "margin-top:10px" },
-      checks.map((c) => h("div", { class: `check ${c.level}` }, h("span", { class: "mark" }, c.level === "pass" ? "✓" : c.level === "warn" ? "!" : "✕"),
-        h("div", null, h("div", null, c.label), c.detail && c.level !== "pass" ? h("div", { class: "faint" }, c.detail) : null))),
-    ),
   );
 }
 function loading(label: string) {
@@ -385,11 +359,15 @@ function preview(g: GameDetail, where: "thread" | "panel" = "panel") {
 }
 
 // ---------- views ----------
-/** Opens one of the creator's games, or explains why MESH took it down (it can't be opened or changed then). */
+/** Brings one of the creator's games into the conversation, or explains why MESH took it down (it can't be opened or changed then). */
 function openGame(g: GameListItem) {
   if (g.status === "removed") return renderTakenDown(g);
   loading("Opening " + g.title);
-  studio({ action: "game", gameId: g.id }).catch((e) => failure(String(e.message)));
+  studio({ action: "open", gameId: g.id }, { render: false }).then((p) => {
+    if (p && "game" in p) openedGame = p.game;
+    closePanel();
+    schedulePoll(0);
+  }).catch((e) => failure(String(e.message)));
 }
 function renderTakenDown(g: GameListItem) {
   stopPreview?.();
@@ -512,15 +490,111 @@ function drawStage() {
 }
 function drawGameFoot() {
   if (!card) return;
-  const g = card.g;
-  const live = g.status === "published";
-  card.foot.replaceChildren(...nodes(
-    puzzleNote(g),
-    h("div", { class: "actions" },
-      !g.built ? null : !live || g.changes.any ? btn(live ? "Publish changes" : "Publish", () => addPublish(card!.g), "btn go") : btn("Copy play link", () => copy(g.play, "Play link copied"), "btn go"),
-      btn("Data, look and stats", () => { loading("Opening " + g.title); studio({ action: "game", gameId: g.id }).then((p) => { if (p && "game" in p) renderGame(p.game, { tab: "data" }); }).catch((e) => failure(String(e.message))); }, "btn")),
-  ));
+  card.foot.replaceChildren(...nodes(puzzleNote(card.g)));
+  drawDock();
 }
+let moreOpen = false;
+/** Look, Questions, Gameplay and Publish for the game in the conversation, plus side jobs under More. */
+function drawDock() {
+  const g = card?.g;
+  dock.hidden = !g?.built;
+  if (!g?.built) return;
+  const live = g.status === "published";
+  const side = (label: string, go: () => void) => btn(label, () => { moreOpen = false; drawDock(); go(); }, "chip");
+  dock.replaceChildren(...nodes(
+    moreOpen ? h("div", { class: "chips more", id: "mesh-more" },
+      g.savedPuzzlesEnd ? side("Add puzzles", () => addPuzzles(g)) : null,
+      side("Cover", () => renderCoverPicker(g, closePanel)),
+      side("Upload a file", () => renderUpload(g)),
+      side("Older versions", () => openVersions(g))) : null,
+    h("div", { class: "dockrow" },
+      h("div", { class: "tools", role: "group", "aria-label": `Change ${g.title}` },
+        btn("Look", () => startLook(g), "chip"),
+        btn("Questions", () => openQuestions(g), "chip"),
+        btn("Gameplay", () => startGameplay(g), "chip"),
+        live ? btn("Stats", () => openStats(g), "chip") : null),
+      btn("More", () => { moreOpen = !moreOpen; drawDock(); }, "chip", { "aria-expanded": String(moreOpen), "aria-controls": "mesh-more" }),
+      !live || g.changes.any ? btn(live ? "Publish changes" : "Publish", () => startPublish(g), "btn go small") : btn("Copy link", () => copy(g.play, "Play link copied"), "btn small"))));
+  fit();
+}
+
+// ---------- refining, in the conversation ----------
+/** MESH asks about one part of the game; whatever they tap or type next is about that part. */
+function talkAbout(what: string, question: string, choices: string[]) {
+  closePanel();
+  retireChoices();
+  addTurn("mesh", h("div", { class: "bubble" }, question), choiceButtons(choices.map((label) => ({ label }))));
+  opening = what;
+  toEnd();
+  composerBox.focus();
+}
+const named = (g: GameDetail) => `"${g.title}" (gameId ${g.id})`;
+function startLook(g: GameDetail) {
+  lookCameUp = true;
+  talkAbout(`About how ${named(g)} looks`, "What should it look like? Say it your way, like \"an old scoreboard\" or \"darker, with our team colors\".", ["Pitch me some ideas", "Show me three looks", "Bolder", "Simpler"]);
+}
+function startGameplay(g: GameDetail) {
+  talkAbout(`About how ${named(g)} plays`, "What should change about how it plays?", ["Make it harder", "Make it easier", "Make it quicker", "What would you change?"]);
+}
+function openQuestions(g: GameDetail) {
+  retireChoices();
+  studio({ action: "questions", gameId: g.id, post: true }, { render: false }).then((p) => {
+    if (p?.view !== "questionlist") return;
+    if (p.list) return schedulePoll(0);
+    // Not every game is made of questions, so its maker's AI describes what's in this one.
+    void ask(`Show me a few examples of what's in ${named(g)}, in plain words, so I can tell you what to change.`, { shown: "Show me what's in the game." });
+  }).catch((e) => toast(e.message));
+}
+function openStats(g: GameDetail) {
+  retireChoices();
+  studio({ action: "stats", gameId: g.id, post: true }, { render: false }).then(() => schedulePoll(0)).catch((e) => toast(e.message));
+}
+/** Publishing asks about the look once, when it never came up. */
+function startPublish(g: GameDetail) {
+  if (g.status === "published" || lookCameUp) return addPublish(g);
+  lookCameUp = true;
+  retireChoices();
+  addTurn("mesh", h("div", { class: "bubble" }, "Before this goes out, want to change how it looks?"),
+    h("div", { class: "live chips" }, btn("Change the look", () => startLook(g), "chip"), btn("Publish it like this", () => addPublish(g), "chip")));
+  toEnd();
+}
+
+/** A day's questions with their answers. Tapping one opens its answers and quick ways to change it. */
+function questionCard(g: GameDetail, first: QuestionList) {
+  const el = h("div", { class: "card stack questions" });
+  const draw = (list: QuestionList) => {
+    const go = (date: string) => { studio({ action: "questions", gameId: g.id, date }, { render: false }).then((p) => { if (p?.view === "questionlist" && p.list) { draw(p.list); fit(); } }).catch((e) => toast(e.message)); };
+    const day = list.date ? dayLabel(list.date) : null;
+    const row = (q: QuestionList["items"][number], i: number) => {
+      const which = list.items.length > 1 ? `question ${i + 1}` : "this question";
+      const about = `In ${named(g)}, ${which}${list.date ? ` on ${list.date}` : ""} ("${q.prompt}")`;
+      const tell = (want: string, shown: string) => { opening = null; void ask(`${about}: ${want}`, { shown }); };
+      const Which = which[0].toUpperCase() + which.slice(1);
+      const names = q.answers.map((a) => a.name);
+      const sample = q.total === 1 ? names[0] : q.total > 4 ? `${names.slice(0, 2).join(", ")} … ${names.slice(-2).join(", ")}` : names.join(", ");
+      return h("details", { class: "q" },
+        h("summary", null, h("span", { class: "num" }, i + 1), h("span", { class: "grow" }, h("b", null, q.prompt), h("span", { class: "faint" }, q.total === 0 ? "No answers saved yet" : q.total === 1 ? `Answer: ${sample}` : `${n(q.total)} answers: ${sample}`))),
+        h("div", { class: "stack" },
+          h("div", { class: "chips" },
+            btn("Swap it", () => tell("swap it for a different one.", `Swap ${which}${day ? ` on ${day}` : ""}.`), "chip"),
+            btn("Too easy", () => tell("it's too easy.", `${Which} is too easy.`), "chip"),
+            btn("Too hard", () => tell("it's too hard.", `${Which} is too hard.`), "chip"),
+            btn("Something else", () => talkAbout(about, `What's off about "${q.prompt}"?`, []), "chip")),
+          q.clues.length === 1 ? h("p", { class: "faint" }, `Hint: ${q.clues[0]}`) : q.clues.length ? h("ol", { class: "clues" }, q.clues.map((c) => h("li", null, c))) : null,
+          q.total > 1 ? h("ul", { class: "answers" }, q.answers.map((a) => h("li", null, h("span", { class: "grow" }, a.name), a.points === null ? null : h("span", { class: "num faint" }, a.points)))) : q.answers[0]?.note ? h("p", { class: "faint" }, q.answers[0].note) : null,
+          q.total > q.answers.length ? h("p", { class: "faint" }, `And ${n(q.total - q.answers.length)} more.`) : null));
+    };
+    el.replaceChildren(...nodes(
+      h("div", { class: "row" }, h("h3", { class: "grow" }, day ? `Questions for ${day}` : "Questions"),
+        list.previous ? btn("←", () => go(list.previous!), "iconbtn", { "aria-label": `Questions for ${dayLabel(list.previous)}` }) : null,
+        list.next ? btn("→", () => go(list.next!), "iconbtn", { "aria-label": `Questions for ${dayLabel(list.next)}` }) : null),
+      h("div", null, list.items.map(row)),
+      h("p", { class: "faint" }, "Tap one to change it, or just tell me what's off.")));
+  };
+  draw(first);
+  return el;
+}
+
 /** The game in the conversation comes back after a page that used the preview closes. */
 function reviveGame() {
   if (!card) return;
@@ -535,7 +609,7 @@ function puzzleNote(g: GameDetail) {
   if (!p || p.daysLeft > 14) return null;
   return h("div", { class: "issue warn row wrap" },
     h("span", { class: "grow" }, p.ended ? `This game ran out of puzzles on ${dayLabel(p.end)}, so it's off MESH for now. Add more to bring it back.` : p.daysLeft === 0 ? "Today's puzzle is the last one." : `Puzzles run out ${dayLabel(p.end)}, in ${p.daysLeft} ${p.daysLeft === 1 ? "day" : "days"}.`),
-    btn("Add puzzles", () => renderPuzzles(g), "btn small"));
+    btn("Add puzzles", () => addPuzzles(g), "btn small"));
 }
 
 const WAYS: Choice[] = [
@@ -548,7 +622,7 @@ const HINT: Record<string, string> = {
   "I have an idea": "I like half-ideas. What have you got so far?",
 };
 function addStart(idea: string | null, games: GameListItem[]) {
-  if (idea) { addBubble("creator", idea); return waiting(); }
+  if (idea) { if (ABOUT_LOOK.test(idea)) lookCameUp = true; addBubble("creator", idea); return waiting(); }
   addTurn("mesh", h("div", { class: "bubble" }, "Let's make a game your friends will argue about. How do you want to start?"),
     h("div", { class: "live ideas" }, WAYS.map((w) => h("button", { type: "button", class: "idea", on: { click: () => startWith(w.label) } }, h("b", null, w.label), h("span", null, w.detail)))),
     games.length ? h("div", { class: "yours" }, h("p", { class: "eyebrow" }, "Or keep going on one of yours"),
@@ -676,13 +750,14 @@ function addPublished(g: GameDetail) {
   addTurn("mesh", h("div", { class: "hero" }, h("div", { class: "big" }, "It's live"),
     h("p", { class: "muted" }, `Send ${g.title} to the group chat. Anyone with the link can play.`),
     h("div", { class: "actions" }, btn("Copy the link", () => copy(g.play, "Play link copied"), "btn go"), btn("Open it", () => open(g.play), "btn")),
-    g.puzzles ? h("p", { class: "faint" }, `It has puzzles through ${dayLabel(g.puzzles.end)}. ${g.emailsWarnings ? "We'll email you before they run out." : "Come back here to add more before then."} `, btn("Add more now", () => renderPuzzles(g), "linkbtn")) : null));
+    g.puzzles ? h("p", { class: "faint" }, `It has puzzles through ${dayLabel(g.puzzles.end)}. ${g.emailsWarnings ? "We'll email you before they run out." : "Come back here to add more before then."} `, btn("Add more now", () => addPuzzles(g), "linkbtn")) : null));
   toEnd();
 }
 
 /** More puzzles for a daily game: made by the creator's own AI, or their own file. */
-function renderPuzzles(g: GameDetail) {
-  stopPreview?.();
+function addPuzzles(g: GameDetail) {
+  closePanel();
+  retireChoices();
   const end = g.savedPuzzlesEnd;
   const ahead = end ? Math.max(0, daysTo(end)) : 0;
   const room = 184 - ahead;
@@ -691,20 +766,16 @@ function renderPuzzles(g: GameDetail) {
   const seg = h("div", { class: "seg", role: "group", "aria-label": "How many" });
   const draw = () => seg.replaceChildren(...([[30, "1 month"], [90, "3 months"], [180, "6 months"]] as [number, string][]).map(([v, label]) => h("button", { type: "button", "aria-pressed": String(v === days), on: { click: () => { days = v; draw(); } } }, label)));
   draw();
-  const go = btn("Generate more puzzles", () => {
+  const go = btn("Make them", () => {
     const from = end && daysTo(end) >= 0 ? new Date(Date.parse(`${end}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
     const count = Math.min(days, room);
     void ask(`Generate ${count} more days of puzzles for "${g.title}" (gameId ${g.id}), starting ${from}. Check every answer, then tell me what's new and get it ready to publish.`, { shown: `Generate ${count} more days of puzzles for ${g.title}, starting ${dayLabel(from)}.` });
   }, "btn primary", { disabled: room < 1 });
-  show(
-    h("h1", null, "Puzzles"),
-    h("p", { class: "muted" }, end ? (daysTo(end) < 0 ? `The last puzzle was ${dayLabel(end)}.` : `${g.title} has puzzles saved through ${dayLabel(end)}, ${ahead} ${ahead === 1 ? "day" : "days"} ahead.`) : "This game doesn't have daily puzzles saved yet."),
-    h("div", { class: "card stack" }, h("h3", null, "Generate more"), seg,
+  addTurn("mesh", h("div", { class: "bubble" }, end ? (daysTo(end) < 0 ? `The last puzzle was ${dayLabel(end)}. How many more should we make?` : `You've got puzzles through ${dayLabel(end)}. How many more should we make?`) : "This game doesn't have daily puzzles yet. How many should we make?"),
+    h("div", { class: "card stack live" }, seg,
       h("p", { class: "faint" }, room < 1 ? "You're six months ahead already, which is as far as puzzles go." : `${hostName} makes them on your plan and checks the answers. Rosters and records change, so shorter runs stay more accurate.`),
-      h("div", { class: "actions" }, go)),
-    h("div", { class: "card stack" }, h("h3", null, "Use your own"), h("p", { class: "faint" }, "A CSV or JSON file with one row per day."), h("div", { class: "actions" }, btn("Upload a file", () => renderUpload(g, daily?.name), "btn"))),
-    daily ? h("div", { class: "actions" }, btn("See what's scheduled", () => { studio({ action: "rows", gameId: g.id, name: daily.name }).catch((e) => toast(e.message)); }, "btn")) : null,
-  );
+      h("div", { class: "actions" }, go, btn("Use my own file", () => renderUpload(g, daily?.name), "btn"))));
+  toEnd();
 }
 
 let sayAfterGame = false;
@@ -715,6 +786,7 @@ function arrive(p: StudioPayload, fresh: boolean) {
     if (p.localId && mine.has(p.localId)) return;
     retireChoices();
     sayAfterGame = false;
+    if (ABOUT_LOOK.test(p.text)) lookCameUp = true;
     addBubble("creator", p.text);
     return;
   }
@@ -723,17 +795,18 @@ function arrive(p: StudioPayload, fresh: boolean) {
   if (p.view !== "start") allowTip.hidden = true; // MESH steps are getting through, so there's nothing left to allow
   if (fresh && !panel.hidden) toast("New in the chat");
   // After these the AI carries on by itself, so keep showing that it's working.
-  const carriesOn = p.view === "plan" || p.view === "data";
+  const carriesOn = p.view === "plan" || (p.view === "data" && !p.uploaded);
+  if (p.view === "say" || p.view === "questions" || p.view === "game") opening = null; // they've moved on from what a button asked
   if (!carriesOn) stopWaiting();
   switch (p.view) {
     case "start": addStart(p.idea, p.games); break;
     case "say": {
       const el = addTurn("mesh", h("div", { class: "bubble" }, p.text), choiceButtons(p.choices));
-      // Said about the game that just appeared: read it first, then play.
+      // Said about the game that just appeared: what it says, and what to try next, go above the game.
       if (sayAfterGame && card) {
-        const bubble = el.querySelector(".bubble")!;
-        card.el.insertBefore(bubble, card.el.querySelector(".gamecard"));
-        if (!p.choices.length) el.remove(); else el.classList.add("more");
+        const at = card.el.querySelector(".gamecard");
+        el.querySelectorAll(".bubble, .live").forEach((x) => card!.el.insertBefore(x, at));
+        el.remove();
         if (fresh) showTop(card.el);
         else toEnd();
       } else toEnd();
@@ -742,9 +815,17 @@ function arrive(p: StudioPayload, fresh: boolean) {
     case "questions": addAsk(p.intro, p.questions, p.nudges ?? []); break;
     case "plan": addPlan(p.game); break;
     case "data": {
-      const r = p.saved.report;
-      addLine(r.days ? `Saved ${n(r.days.count)} ${r.days.count === 1 ? "day" : "days"} of puzzles, through ${dayLabel(r.days.last)}.` : `Saved ${n(r.rows)} ${p.saved.name.replace(/[_-]/g, " ")}.`,
-        ["Look", () => { studio({ action: "rows", gameId: p.game.id, name: p.saved.name }).catch((e) => toast(e.message)); }]);
+      const r = p.saved.report, u = p.saved.updated;
+      const part = p.saved.name.replace(/[_-]/g, " ");
+      if (u) addLine(`Updated the ${part}.`);
+      else addLine(r.days ? `Saved ${n(r.days.count)} ${r.days.count === 1 ? "day" : "days"} of puzzles, through ${dayLabel(r.days.last)}.` : `Saved ${n(r.rows)} ${part}.`);
+      if (p.uploaded) {
+        const g = p.game;
+        for (const i of r.issues) addTurn("mesh", h("div", { class: `issue ${i.level}` }, i.text));
+        addTurn("mesh", h("div", { class: "bubble" }, g.built ? "Your file's in. Want me to check it works in the game?" : "Your file's in. Want to build the game with it?"),
+          h("div", { class: "live chips" }, btn(g.built ? "Check it" : "Build it", () => void ask(`I uploaded ${n(p.saved.added)} rows to "${p.saved.name}" in ${named(g)}. ${g.built ? "Check the game works with them, and fix it if it doesn't." : "Build the game with them."}`, { shown: g.built ? "Check it works in the game." : "Build it." }), "chip")));
+        toEnd();
+      }
       if (card?.g.id === p.game.id) { card.g = p.game; drawGameFoot(); }
       break;
     }
@@ -753,10 +834,16 @@ function arrive(p: StudioPayload, fresh: boolean) {
       if (fresh) showTop(el);
       break;
     }
-    case "designs": addLine(p.round ? `${p.round.designs.length} looks to pick from.` : "Looks for your game.", ["See them", () => openDesigns(p.game, p.round?.round)]); if (fresh) renderDesigns(p.game, p.round); break;
+    case "designs": if (p.round) addDesigns(p.game, p.round); break;
+    case "questionlist": {
+      if (!p.list) break;
+      const el = addTurn("mesh", questionCard(p.game, p.list));
+      if (fresh) showTop(el); else toEnd();
+      break;
+    }
     case "publish": addPublish(p.game); break;
     case "published": addPublished(p.game); break;
-    case "stats": addLine(`${n(p.stats.allTimePlays)} plays so far for ${p.game.title}.`, ["See the numbers", () => { studio({ action: "stats", gameId: p.game.id }).catch((e) => toast(e.message)); }]); break;
+    case "stats": { const el = addTurn("mesh", h("div", { class: "bubble" }, p.stats.allTimePlays ? `${p.game.title} has ${n(p.stats.allTimePlays)} ${p.stats.allTimePlays === 1 ? "play" : "plays"} so far.` : `Nobody has played ${p.game.title} yet. Send the link to the group chat.`), p.stats.allTimePlays ? statsView(p.stats) : null); if (fresh) showTop(el); else toEnd(); break; }
     case "home": addLine(p.games.length ? "Here's everything you've made." : "Nothing here yet. Tell me about a game you'd want to play.", p.games.length ? ["Your games", () => { studio({ action: "home" }).catch((e) => toast(e.message)); }] : undefined); if (fresh && p.games.length) renderHome(p.games); break;
     default: break;
   }
@@ -764,51 +851,7 @@ function arrive(p: StudioPayload, fresh: boolean) {
   if (carriesOn && fresh) waiting();
 }
 
-// ---------- the Design step ----------
-// Before building, the creator says how the game should look and feel, and MESH makes three looks,
-// one per design skill. They pick one to build from, or go another round based on one.
-const LOOKS = [
-  "Old ballpark scoreboard",
-  "Late-night arcade",
-  "Clean like a stats sheet",
-  "Loud matchday poster",
-  "Vintage trading card",
-  "Newspaper box score",
-];
-
-function renderLookBrief(g: GameDetail, back: () => void = () => renderGame(g)) {
-  stopPreview?.();
-  const box = h("textarea", { rows: 3, maxlength: 600, placeholder: "e.g. Like a 90s Sunday paper sports page, bold and a bit messy", "aria-label": "How it should look and feel" }) as HTMLTextAreaElement;
-  box.value = g.design.brief;
-  const go = btn("Design it", () => void send(), "btn primary", { disabled: !box.value.trim() });
-  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
-  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); });
-  async function send() {
-    const t = box.value.trim();
-    if (!t) return;
-    await ask(`Design the look for "${g.title}" (gameId ${g.id}). How it should look and feel: ${t}`);
-  }
-  show(
-    h("div", { class: "row" }, btn("← Back", back, "btn small")),
-    h("p", { class: "eyebrow" }, "Design"),
-    h("h1", null, "How should it look and feel?"),
-    h("p", { class: "muted" }, "Say it in your own words: a mood, a place, a decade, a thing it should remind players of. MESH makes three different looks for one screen of your game, each by a different design approach, and you pick."),
-    h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)),
-    h("div", { class: "stack" },
-      h("p", { class: "eyebrow" }, "Or start from a vibe"),
-      h("div", { class: "chips" }, LOOKS.map((t) => h("button", { type: "button", class: "chip", on: { click: () => { box.value = t; box.dispatchEvent(new Event("input")); box.focus(); } } }, t)))),
-    g.design.rounds
-      ? h("p", { class: "faint" }, "Your earlier designs are kept. ", btn("See them", () => openDesigns(g), "linkbtn"))
-      : null,
-  );
-  box.focus();
-}
-
-function openDesigns(g: GameDetail, round?: number) {
-  loading("Opening the designs");
-  studio({ action: "designs", gameId: g.id, round }).catch((e) => failure(String(e.message)));
-}
-
+// ---------- looks, side by side in the conversation ----------
 // Design screens, fetched once per design and drawn at phone size, scaled to fit their card.
 const designHtml = new Map<string, Promise<string>>();
 function designFrame(g: GameDetail, d: DesignCard, label: string) {
@@ -835,118 +878,39 @@ function designFrame(g: GameDetail, d: DesignCard, label: string) {
   return phone;
 }
 
-/** What each choice does, said plainly, since the creator does this round after round. */
-function howDesignsWork(round: number) {
-  return h("details", { class: "card how", open: round === 1 },
-    h("summary", { class: "row" }, h("b", { class: "grow" }, "How this works"), h("span", { class: "faint" }, round === 1 ? "" : "Pick, go again, or change one")),
-    h("div", { class: "stack", style: "margin-top:10px;gap:8px" },
-      h("p", { class: "muted" }, "MESH made three looks for one screen of your game, each by a different design approach. Under each one you can:"),
-      h("ul", { class: "howlist" },
-        h("li", null, h("b", null, "Go with this one."), " It becomes your game's look and MESH builds the game in it."),
-        h("li", null, h("b", null, "Continue from this one."), " Three new looks based on it, each taking it somewhere different."),
-        h("li", null, h("b", null, "I like it, but change…"), " Keep this look and say what to change. You get three versions of that change.")),
-      h("p", { class: "faint" }, "Go as many rounds as you like until one feels right. Every round is kept, so you can go back to an earlier one."),
-    ));
+/** A round of looks. Only the newest round is drawn; earlier ones wait behind a button. */
+let looks: { el: HTMLElement; g: GameDetail; r: DesignRound } | null = null;
+function addDesigns(g: GameDetail, r: DesignRound) {
+  lookCameUp = true;
+  if (looks) {
+    const old = looks;
+    old.el.replaceChildren(h("p", { class: "past" }, `Looks, round ${old.r.round}: ${old.r.designs.map((d) => d.title).join(", ")}. `, btn("Show them", () => { drawDesigns(old.el, old.g, old.r); fit(); }, "linkbtn")));
+  }
+  const el = h("div", { class: "stack looks" });
+  looks = { el, g, r };
+  drawDesigns(el, g, r);
+  addTurn("mesh", el).classList.add("wide");
+  toEnd();
 }
-
-function renderDesigns(g: GameDetail, r: DesignRound | null) {
-  stopPreview?.();
-  if (!r) return renderLookBrief(g);
-  const built = g.built;
+function drawDesigns(el: HTMLElement, g: GameDetail, r: DesignRound) {
   const choose = async (d: DesignCard) => {
     try {
-      loading(`Choosing ${d.title}`);
       await studio({ action: "choose", gameId: g.id, designId: d.id }, { render: false });
-      await ask(built
-        ? `I'm switching "${g.title}" (gameId ${g.id}) to the "${d.title}" design (designId ${d.id}). Update the game to look like it.`
-        : `I'm going with the "${d.title}" design (designId ${d.id}) for "${g.title}" (gameId ${g.id}). Carry on: save the data and build the game in this design.`);
-    } catch (e) { failure((e as Error).message, () => renderDesigns(g, r)); }
+      await ask(`I'm going with the "${d.title}" design (designId ${d.id}) for ${named(g)}. Update the game to look like it.`, { shown: `Go with ${d.title}.` });
+    } catch (e) { toast((e as Error).message); }
   };
-  const more = (d: DesignCard) => ask(`Make three new designs for "${g.title}" (gameId ${g.id}) based on "${d.title}" (designId ${d.id}).`);
-  const change = (d: DesignCard) => renderDesignChange(g, r, d);
-  const larger = (d: DesignCard) => renderDesignLarge(g, r, d, { choose, more, change });
-  const heading = r.parent ? (r.request ? `Changes to ${r.parent.title}` : `More like ${r.parent.title}`) : "Pick a look";
-  show(
-    h("p", { class: "eyebrow" }, `Design · round ${r.round}${r.rounds > 1 ? ` of ${r.rounds}` : ""}`),
-    h("div", { class: "row wrap" }, h("h1", { class: "grow" }, heading), r.chosen ? h("span", { class: "pill live" }, `Chosen: ${r.chosen.title}`) : null),
-    r.request ? h("p", { class: "muted said" }, `“${r.request}”`) : r.round === 1 && r.brief ? h("p", { class: "muted said" }, `“${r.brief}”`) : null,
-    howDesignsWork(r.round),
-    h("div", { class: "designs" }, r.designs.map((d) => h("article", { class: `design${d.chosen ? " chosen" : ""}`, "aria-label": d.title },
+  const larger = (d: DesignCard) => show(h("div", { class: "largeshot" }, designFrame(g, d, d.skillName)),
+    h("div", { class: "largeshot stack" }, h("h2", null, d.title), h("p", { class: "muted" }, d.notes), h("div", { class: "actions" }, btn("Go with this one", () => void choose(d), "btn primary"))));
+  el.replaceChildren(
+    h("div", { class: "designs", tabindex: "0", role: "group", "aria-label": `Looks for ${g.title}` }, r.designs.map((d) => h("article", { class: "design", "aria-label": d.title },
       h("button", { type: "button", class: "shot", "aria-label": `View ${d.title} larger`, on: { click: () => larger(d) } }, designFrame(g, d, d.skillName)),
-      h("div", { class: "meta" },
-        h("div", { class: "row" }, h("span", { class: "skill grow" }, `${d.skillName} · ${d.by}`), d.chosen ? h("span", { class: "pill live" }, "Chosen") : null),
-        h("h3", null, d.title),
-        h("p", { class: "faint" }, d.notes)),
+      h("div", { class: "meta" }, h("h3", null, d.title), h("p", { class: "faint" }, d.notes)),
       h("div", { class: "choices" },
-        btn(d.chosen ? (built ? "Rebuild in this look" : "Build in this look") : "Go with this one", () => void choose(d), "btn primary"),
-        btn("Continue from this one", () => void more(d), "btn"),
-        btn("I like it, but change…", () => change(d), "btn")),
+        btn("Go with this one", () => void choose(d), "btn primary"),
+        btn("More like this", () => void ask(`Make three new designs for ${named(g)} based on "${d.title}" (designId ${d.id}).`, { shown: `Show me more like ${d.title}.` }), "btn"),
+        btn("Change something", () => talkAbout(`Change the "${d.title}" design (designId ${d.id}) for ${named(g)}`, `What should change in ${d.title}?`, []), "btn")),
     ))),
-    h("div", { class: "row wrap roundnav" },
-      r.round > 1 ? btn(`← Round ${r.round - 1}`, () => openDesigns(g, r.round - 1), "btn small") : null,
-      r.round < r.rounds ? btn(`Round ${r.round + 1} →`, () => openDesigns(g, r.round + 1), "btn small") : null,
-      h("span", { class: "grow" }),
-      btn("None of these: try a new direction", () => renderLookBrief(g, () => renderDesigns(g, r)), "btn small")),
-  );
-}
-
-type DesignActions = { choose: (d: DesignCard) => Promise<void>; more: (d: DesignCard) => Promise<void>; change: (d: DesignCard) => void };
-function renderDesignLarge(g: GameDetail, r: DesignRound, d: DesignCard, a: DesignActions) {
-  show(
-    h("div", { class: "row" }, btn("← All three", () => renderDesigns(g, r), "btn small"), h("span", { class: "grow" }), h("span", { class: "faint" }, `${d.skillName} · ${d.by}`)),
-    h("div", { class: "large" },
-      h("div", { class: "largeshot" }, designFrame(g, d, d.skillName)),
-      h("div", { class: "stack" },
-        h("h1", null, d.title),
-        h("p", { class: "muted" }, d.notes),
-        h("div", { class: "choices" },
-          btn(d.chosen ? "Build in this look" : "Go with this one", () => void a.choose(d), "btn primary"),
-          btn("Continue from this one", () => void a.more(d), "btn"),
-          btn("I like it, but change…", () => a.change(d), "btn")))),
-  );
-}
-
-function renderDesignChange(g: GameDetail, r: DesignRound, d: DesignCard) {
-  const box = h("textarea", { rows: 4, maxlength: 600, placeholder: "e.g. Keep the colours but make the answer buttons bigger, and lose the stripes at the top", "aria-label": `What to change in ${d.title}` }) as HTMLTextAreaElement;
-  const go = btn("Make 3 versions", () => void send(), "btn primary", { disabled: true });
-  box.addEventListener("input", () => go.toggleAttribute("disabled", !box.value.trim()));
-  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); });
-  async function send() {
-    const t = box.value.trim();
-    if (!t) return;
-    await ask(`Change the "${d.title}" design (designId ${d.id}) for "${g.title}" (gameId ${g.id}): ${t}`);
-  }
-  show(
-    h("div", { class: "row" }, btn("← Back", () => renderDesigns(g, r), "btn small")),
-    h("p", { class: "eyebrow" }, "Design"),
-    h("h1", null, `What should change in ${d.title}?`),
-    h("div", { class: "large" },
-      h("div", { class: "largeshot small" }, designFrame(g, d, d.skillName)),
-      h("div", { class: "stack" },
-        h("p", { class: "muted" }, "MESH keeps this look and changes only what you say. You get three versions of the change to pick from."),
-        h("div", { class: "card stack" }, box, h("div", { class: "actions" }, go)))),
-  );
-  box.focus();
-}
-
-/** The game's Design tab: the look it's built in, and a way back into the Design step. */
-function designTab(g: GameDetail) {
-  const c = g.design.chosen;
-  if (!c) return h("div", { class: "card stack" },
-    h("h3", null, g.design.rounds ? "No look chosen yet" : "No design yet"),
-    h("p", { class: "muted" }, g.design.rounds ? "Pick one of your designs and MESH builds the game in it." : "Describe how it should look and feel, and MESH makes three looks to choose from."),
-    h("div", { class: "actions" },
-      g.design.rounds ? btn("See the designs", () => openDesigns(g), "btn primary") : btn("Design the look", () => renderLookBrief(g, () => renderGame(g, { tab: "design" })), "btn primary")));
-  const card: DesignCard = { id: c.id, round: 0, slot: 0, skill: c.skill, skillName: c.skillName, by: "", title: c.title, notes: "", theme: null, chosen: true };
-  return h("div", { class: "large" },
-    h("div", { class: "largeshot small" }, designFrame(g, card, c.skillName)),
-    h("div", { class: "stack" },
-      h("p", { class: "eyebrow" }, "Your game's look"),
-      h("h2", null, c.title),
-      h("p", { class: "faint" }, `By ${c.skillName}.${g.design.brief ? ` You asked for “${g.design.brief}”.` : ""}`),
-      h("div", { class: "choices" },
-        btn("See all designs", () => openDesigns(g), "btn"),
-        btn("Try new looks", () => renderLookBrief(g, () => renderGame(g, { tab: "design" })), "btn"))));
+    h("p", { class: "faint" }, "None of these? Tell me what you'd rather see."));
 }
 
 // ---------- cover picker ----------
@@ -970,14 +934,13 @@ function renderCoverPicker(g: GameDetail, done: (g: GameDetail) => void) {
     save.setAttribute("disabled", "");
     try {
       const p = await studio({ action: "cover", gameId: g.id, pattern, palette }, { render: false });
-      if (p && "game" in p) { tellChat(`Changed the cover of "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); done(p.game); }
+      if (p && "game" in p) { tellChat(`Changed the cover of "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); if (card?.g.id === p.game.id) card.g = p.game; done(p.game); }
     } catch (e) { failure((e as Error).message, () => renderCoverPicker(g, done)); }
   }, "btn primary");
   const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", class: "sr", id: "mesh-cover" }) as HTMLInputElement;
   file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void uploadCover(g, f, done); });
   paint();
   show(
-    h("div", { class: "row" }, btn("← Back", () => done(g), "btn small")),
     h("h1", null, "Cover"),
     h("p", { class: "muted" }, "It shows on the MESH home page, your game's page and share cards."),
     h("div", { class: "card coverpick" },
@@ -1014,117 +977,17 @@ async function uploadCover(g: GameDetail, f: File, done: (g: GameDetail) => void
     }
     steps([["Reading the image", "done"], ["Making a square cover", "done", ], ["Saving to MESH", "doing"]]);
     const p = await studio({ action: "cover", gameId: g.id, image: data, mime: "image/jpeg" }, { render: false });
-    if (p && "game" in p) { tellChat(`Uploaded a cover image for "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); done(p.game); }
+    if (p && "game" in p) { tellChat(`Uploaded a cover image for "${g.title}" (gameId ${g.id}).`); toast("Cover saved"); if (card?.g.id === p.game.id) card.g = p.game; done(p.game); }
   } catch (e) {
     failure((e as Error).message, () => renderCoverPicker(g, done));
   }
 }
 
 
-type Tab = "play" | "design" | "data" | "plays" | "versions";
-function renderGame(g: GameDetail, opts: { tab?: Tab; checks?: Check[]; stats?: Stats; versions?: Version[]; rows?: DataRows; saved?: boolean } = {}) {
-  const tab = opts.tab ?? "play";
-  const tabs = h("div", { class: "tabs", role: "tablist" },
-    ([["play", "Play"], ["design", "Design"], ["data", `Data${g.data.length ? ` · ${g.data.length}` : ""}`], ["plays", "Stats"], ["versions", "Versions"]] as [Tab, string][]).map(([id, label]) =>
-      h("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(id === tab), on: { click: () => switchTab(g, id) } }, label)));
-  let content: Child;
-  if (tab === "play") {
-    content = g.built
-      ? h("div", { class: "stack" }, preview(g), opts.checks ? checksReport(opts.checks) : null)
-      : h("div", { class: "card stack" }, h("h3", null, "Not built yet"), h("p", { class: "muted" }, "Once the plan looks right, MESH Studio builds the game and you can test it here."), btn("Build it", () => ask(`Build "${g.title}" from the plan.`), "btn primary"));
-  } else if (tab === "design") content = designTab(g);
-  else if (tab === "data") content = opts.rows ? rowsView(g, opts.rows) : dataList(g);
-  else if (tab === "plays") content = opts.stats ? statsView(opts.stats) : h("div", { class: "shimmer", style: "height:200px" });
-  else content = opts.versions ? versionsView(g, opts.versions) : h("div", { class: "shimmer", style: "height:200px" });
-  if (tab !== "play") stopPreview?.();
-  show(gameHeader(g, opts.saved ? h("span", { class: "pill" }, "Saved just now") : null, () => renderCoverPicker(g, (next) => renderGame(next))), tabs, content, publishBar(g));
-}
-function switchTab(g: GameDetail, tab: Tab) {
-  renderGame(g, { tab });
-  const action = tab === "plays" ? "stats" : tab === "versions" ? "versions" : tab === "data" ? "game" : null;
-  if (action && action !== "game") studio({ action, gameId: g.id }).catch((e) => toast(e.message));
-}
-
-function publishBar(g: GameDetail) {
-  if (!g.built) return null;
-  const live = g.status === "published";
-  const primary = !live
-    ? btn("Publish", () => addPublish(g), "btn go")
-    : g.changes.any
-      ? btn("Publish changes", () => addPublish(g), "btn go")
-      : btn("Live and up to date", () => {}, "btn go", { disabled: true });
-  return h("div", { class: "actions" }, primary,
-    btn("Ask for changes", () => askBox(`What should change in ${g.title}?`, "e.g. Bigger buttons, a timer, team logos next to names", () => renderGame(g), (t) => ask(`Change "${g.title}" (gameId ${g.id}): ${t}`))),
-    live ? btn("Copy play link", () => copy(g.play, "Play link copied")) : null);
-}
-
-function dataList(g: GameDetail) {
-  return h("div", { class: "stack" },
-    g.data.length === 0 ? h("div", { class: "card stack" }, h("h3", null, "No data yet"), h("p", { class: "muted" }, "Answer banks, daily puzzles, map spots: anything your game reads lives here, separate from the code. Upload a CSV or JSON file, or ask in the chat.")) : null,
-    g.data.map((d) =>
-      h("button", { type: "button", class: "card button", on: { click: () => { studio({ action: "rows", gameId: g.id, name: d.name }).catch((e) => toast(e.message)); } } },
-        h("div", { class: "row" },
-          h("div", { class: "grow" }, h("div", { style: "font-weight:700" }, d.name), h("div", { class: "faint truncate" }, d.description || (d.release === "daily" ? "One row per day" : "All rows available"))),
-          h("div", { style: "text-align:right" }, h("div", { style: "font-weight:700" }, `${n(d.rows)} rows`),
-            h("div", { class: "faint" }, d.live === d.version ? "Live" : d.live ? `Draft v${d.version} · live v${d.live}` : `Draft v${d.version}`))))),
-    h("div", { class: "actions" }, g.savedPuzzlesEnd ? btn("Add puzzles", () => renderPuzzles(g), "btn primary") : null, btn("Upload a file", () => renderUpload(g), g.savedPuzzlesEnd ? "btn" : "btn primary"), btn("Ask for data", () => askBox("What data should MESH add?", "e.g. 60 more days of puzzles, all 32 teams, players since 2000", () => renderGame(g, { tab: "data" }), (t) => ask(`Add data to "${g.title}" (gameId ${g.id}): ${t}`)))),
-  );
-}
-
-function rowsView(g: GameDetail, d: DataRows) {
-  const cols = d.report.fields.map((f) => f.name).slice(0, 8);
-  const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
-  const page = (offset: number) => studio({ action: "rows", gameId: g.id, name: d.name, offset }).catch((e) => toast(e.message));
-  return h("div", { class: "stack" },
-    h("div", { class: "row" }, btn("← All data", () => renderGame(g, { tab: "data" }), "btn small"), h("span", { class: "grow" }),
-      h("span", { class: "faint" }, d.live === d.version ? "Live" : `Draft v${d.version}${d.live ? ` · live v${d.live}` : ""}`)),
-    h("h2", null, d.name),
-    dataFacts(d.report, d.release),
-    h("div", { class: "table" }, h("table", null,
-      h("thead", null, h("tr", null, cols.map((c) => h("th", null, c)))),
-      h("tbody", null, d.rows.map((r) => h("tr", null, cols.map((c) => h("td", { title: cell(r[c]) }, cell(r[c])))))))),
-    h("div", { class: "row" },
-      h("span", { class: "faint grow" }, `Rows ${n(d.offset + 1)}–${n(d.offset + d.rows.length)} of ${n(d.rowCount)}`),
-      btn("Previous", () => page(Math.max(0, d.offset - 25)), "btn small", { disabled: d.offset === 0 }),
-      btn("Next", () => page(d.offset + 25), "btn small", { disabled: d.offset + d.rows.length >= d.rowCount })),
-    h("div", { class: "actions" }, btn("Upload new rows", () => renderUpload(g, d.name), "btn primary"), btn("Ask to edit", () => askBox(`What should change in ${d.name}?`, "e.g. Fix the 2009 rows, swap March 3 and 4", () => renderGame(g, { tab: "data" }), (t) => ask(`Edit the "${d.name}" data in "${g.title}" (gameId ${g.id}): ${t}`)))),
-  );
-}
-
-function dataFacts(r: SavedData["report"], release: "all" | "daily") {
-  return h("div", { class: "stack" },
-    h("div", { class: "tiles" },
-      h("div", { class: "tile" }, h("b", null, n(r.rows)), h("span", null, "Rows")),
-      h("div", { class: "tile" }, h("b", null, r.fields.length), h("span", null, "Fields")),
-      r.days ? h("div", { class: "tile" }, h("b", null, n(r.days.aheadOfToday)), h("span", null, "Days ahead")) : h("div", { class: "tile" }, h("b", null, release === "daily" ? "Daily" : "All"), h("span", null, "Release")),
-      h("div", { class: "tile" }, h("b", null, kb(r.bytes)), h("span", null, "Size"))),
-    r.days ? h("p", { class: "faint" }, `One puzzle a day from ${r.days.first} to ${r.days.last}. Players only receive each day's row once that day arrives.`) : null,
-    r.issues.map((i) => h("div", { class: `issue ${i.level}` }, i.text)),
-    r.fields.length ? h("details", { class: "card" },
-      h("summary", { class: "row" }, h("span", { class: "eyebrow grow" }, "Fields"), h("span", { class: "faint" }, r.fields.map((f) => f.name).slice(0, 4).join(", ") + (r.fields.length > 4 ? "…" : ""))),
-      h("div", { class: "stack", style: "margin-top:10px;gap:8px" }, r.fields.map((f) =>
-        h("div", null, h("div", { class: "row faint" }, h("span", { class: "grow", style: "color:var(--ink)" }, f.name), h("span", null, `${f.type} · ${Math.round((f.filled / Math.max(1, r.rows)) * 100)}% filled`)),
-          h("div", { class: "meter" }, h("i", { style: `width:${Math.round((f.filled / Math.max(1, r.rows)) * 100)}%` })))))) : null,
-  );
-}
-
-function renderSavedData(g: GameDetail, s: SavedData) {
-  const live = g.status === "published";
-  show(
-    h("p", { class: "eyebrow" }, "Data saved"),
-    h("div", { class: "row wrap" }, h("h1", { class: "grow" }, s.name), h("span", { class: "pill draft" }, `v${s.version}`)),
-    h("p", { class: "muted" }, s.added === s.report.rows ? `MESH checked ${n(s.report.rows)} rows for "${g.title}".` : `Added ${n(s.added)} rows. ${n(s.report.rows)} in total, all checked by MESH.`),
-    dataFacts(s.report, s.release),
-    s.report.sample.length ? h("div", { class: "table" }, (() => {
-      const cols = s.report.fields.map((f) => f.name).slice(0, 6);
-      const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
-      return h("table", null, h("thead", null, h("tr", null, cols.map((c) => h("th", null, c)))), h("tbody", null, s.report.sample.map((r) => h("tr", null, cols.map((c) => h("td", null, cell(r[c])))))));
-    })()) : null,
-    h("p", { class: "faint" }, live ? "Players still see the live data until you publish this change." : "This data goes live with the game when you publish."),
-    h("div", { class: "actions" },
-      g.built ? btn(live ? "Publish changes" : "Test the game", () => (live ? addPublish(g) : renderGame(g)), live ? "btn go" : "btn primary") : btn("Build the game", () => ask(`Build "${g.title}" from the plan.`), "btn primary"),
-      btn("View all data", () => renderGame(g, { tab: "data" }))),
-  );
+/** Older versions of the game's code, to go back to one. */
+function openVersions(g: GameDetail) {
+  loading("Opening older versions");
+  studio({ action: "versions", gameId: g.id }).catch((e) => failure(String(e.message)));
 }
 
 function renderUpload(g: GameDetail, preset?: string) {
@@ -1146,8 +1009,8 @@ function renderUpload(g: GameDetail, preset?: string) {
   function drawOptions() {
     const ex = existing();
     options.replaceChildren(...nodes(
-      ex ? h("label", { class: "field" }, `"${ex.name}" has ${n(ex.rows)} rows`, seg<"replace" | "append">([["replace", "Replace them"], ["append", "Add to them"]], mode, (v) => (mode = v))) : null,
-      h("label", { class: "field" }, "When players get it", seg<"all" | "daily">([["all", "All at once"], ["daily", "One row per day"]], release, (v) => (release = v))),
+      ex ? h("div", { class: "field" }, `"${ex.name}" has ${n(ex.rows)} rows`, seg<"replace" | "append">([["replace", "Replace them"], ["append", "Add to them"]], mode, (v) => (mode = v))) : null,
+      h("div", { class: "field" }, "When players get it", seg<"all" | "daily">([["all", "All at once"], ["daily", "One row per day"]], release, (v) => (release = v))),
       release === "daily" && parsed ? h("label", { class: "field" }, "Date field",
         (() => { const s = h("select", { on: { change: (e) => (keyField = (e.target as HTMLSelectElement).value) } }, parsed!.columns.map((c) => h("option", { value: c, selected: c === keyField }, c))) as HTMLSelectElement; if (!keyField) keyField = s.value; return s; })()) : null,
     ));
@@ -1185,13 +1048,13 @@ function renderUpload(g: GameDetail, preset?: string) {
     ])));
     progress();
     try {
-      let last: StudioPayload | undefined;
       for (let i = 0; i < parts.length; i++) {
-        last = await studio({ action: "upload", gameId: g.id, name, rows: parts[i], mode: i === 0 ? mode : "append", release, keyField: release === "daily" ? keyField : undefined, batchId }, { render: false });
+        await studio({ action: "upload", gameId: g.id, name, rows: parts[i], mode: i === 0 ? mode : "append", release, keyField: release === "daily" ? keyField : undefined, batchId, post: i === parts.length - 1 }, { render: false });
         sent += parts[i].length;
         progress();
       }
-      if (last) render(last);
+      closePanel();
+      schedulePoll(0);
       tellChat(`Uploaded ${n(sent)} rows to data set "${name}" of "${g.title}" (gameId ${g.id}). It's a draft until published.`);
     } catch (e) {
       failure((e as Error).message, () => renderUpload(g, name));
@@ -1199,8 +1062,7 @@ function renderUpload(g: GameDetail, preset?: string) {
   }
 
   show(
-    h("div", { class: "row" }, btn("← Back", () => renderGame(g, { tab: "data" }), "btn small")),
-    h("h1", null, "Upload data"),
+    h("h1", null, "Upload a file"),
     h("p", { class: "muted" }, `Rows for "${g.title}". MESH checks every row, keeps every version, and only puts it live when you publish.`),
     h("label", { class: "card stack", for: "mesh-file", style: "cursor:pointer;border:1px dashed var(--line)" }, h("div", { style: "font-weight:700" }, "Choose a file"), info, input),
     h("label", { class: "field" }, "Data set", nameInput),
@@ -1235,25 +1097,26 @@ function statsView(s: Stats) {
       h("div", { class: "bars", role: "img", "aria-label": d.days.map((x) => `${x.day}: ${x.plays} plays`).join(", ") },
         d.days.map((x) => h("div", { class: x.plays ? "" : "zero", style: `height:${Math.max(2, (x.plays / max) * 100)}%`, title: `${x.day}: ${x.plays} plays, ${x.players} players` }))),
       h("div", { class: "axis" }, h("span", null, d.days[0]?.day.slice(5)), h("span", null, "Today"))),
-    h("div", { class: "card stack" },
+    h("details", { class: "card stack" }, h("summary", { style: "cursor:pointer;font-weight:600" }, "Scores and latest results"),
       h("span", { class: "eyebrow" }, "How players score"),
       h("div", { class: "bars", style: "height:60px" }, d.scoreSpread.map((c, i) => h("div", { class: c ? "" : "zero", style: `height:${Math.max(2, (c / spreadMax) * 100)}%`, title: `${i * 20}–${i * 20 + 19}%: ${c} plays` }))),
-      h("div", { class: "axis" }, h("span", null, "0%"), h("span", null, "100%"))),
+      h("div", { class: "axis" }, h("span", null, "0%"), h("span", null, "100%")),
     s.recent.length ? h("div", { class: "stack", style: "gap:6px" }, h("span", { class: "eyebrow" }, "Latest results"),
-      s.recent.map((r) => h("div", { class: "card row", style: "padding:10px 12px" }, h("span", { class: "faint", style: "width:90px" }, r.day ?? ""), h("span", { class: "grow truncate" }, r.summary?.split("\n")[0] || "Played"), h("b", null, r.maxScore ? `${r.score}/${r.maxScore}` : r.score ?? "")))) : null,
+      s.recent.map((r) => h("div", { class: "card row", style: "padding:10px 12px" }, h("span", { class: "faint", style: "width:90px" }, r.day ?? ""), h("span", { class: "grow truncate" }, r.summary?.split("\n")[0] || "Played"), h("b", null, r.maxScore ? `${r.score}/${r.maxScore}` : r.score ?? "")))) : null),
     notCountedNote(s),
-    h("p", { class: "faint" }, `Stats cover public plays that count. Your ${n(s.testPlays)} test play${s.testPlays === 1 ? "" : "s"} in MESH Studio are kept separate.`),
+    h("p", { class: "faint" }, `Stats cover public plays that count. Your ${n(s.testPlays)} test play${s.testPlays === 1 ? "" : "s"} here are kept separate.`),
   );
 }
 
 function versionsView(g: GameDetail, versions: Version[]) {
   return h("div", { class: "stack", style: "gap:6px" },
+    h("h1", null, "Older versions"),
     versions.map((v) => h("div", { class: "card row" },
       h("div", { class: "grow" },
         h("div", { class: "row" }, h("b", null, `Version ${v.version}`), v.live ? h("span", { class: "pill live" }, "Live") : null, v.current && !v.live ? h("span", { class: "pill draft" }, "Newest") : null),
         h("div", { class: "faint" }, [v.note || "Saved", ago(v.createdAt), kb(v.bytes)].join(" · "))),
       v.current ? null : btn("Restore", async () => {
-        try { loading(`Restoring version ${v.version}`); await studio({ action: "restore", gameId: g.id, version: v.version }); toast(`Version ${v.version} is the newest draft again`); tellChat(`Restored "${g.title}" (gameId ${g.id}) to the code of version ${v.version}, saved as a new draft. Call get_game before editing it.`); } catch (e) { failure((e as Error).message); }
+        try { loading(`Restoring version ${v.version}`); await studio({ action: "restore", gameId: g.id, version: v.version }, { render: false }); closePanel(); schedulePoll(0); toast(`Version ${v.version} is the newest draft again`); tellChat(`Restored "${g.title}" (gameId ${g.id}) to the code of version ${v.version}, saved as a new draft. Call get_game before editing it.`); } catch (e) { failure((e as Error).message); }
       }, "btn small"))),
     h("p", { class: "faint" }, "Restoring copies an old version into a new draft. Players keep seeing the live version until you publish."),
   );
@@ -1262,15 +1125,9 @@ function versionsView(g: GameDetail, versions: Version[]) {
 // ---------- pages over the conversation ----------
 function render(p: StudioPayload) {
   if (p.account) { accountLabel = `${p.account.name} · ${p.account.email}`; renderTop(); }
-  if ("game" in p && card?.g.id === p.game.id && p.game.version === card.g.version) card.g = p.game;
   switch (p.view) {
     case "home": stopPreview?.(); return renderHome(p.games);
-    case "designs": return renderDesigns(p.game, p.round);
-    case "game": return renderGame(p.game, { checks: p.checks, saved: !!p.saved });
-    case "data": stopPreview?.(); return renderSavedData(p.game, p.saved);
-    case "stats": return renderGame(p.game, { tab: "plays", stats: p.stats });
-    case "rows": return renderGame(p.game, { tab: "data", rows: p.dataset });
-    case "versions": return renderGame(p.game, { tab: "versions", versions: p.versions });
+    case "versions": return show(versionsView(p.game, p.versions));
     default: return;
   }
 }
@@ -1338,7 +1195,7 @@ app.ontoolresult = (r) => {
   const p = r.structuredContent as (StudioPayload & { window?: { id: string; seq: number } }) | undefined;
   if (!p) return;
   // The conversation is read back from MESH, so it's whole again after a reload.
-  if (p.window) { win = { id: p.window.id, seq: 0 }; thread.replaceChildren(); lastWho = null; card = null; closePanel(); void poll(); return; }
+  if (p.window) { win = { id: p.window.id, seq: 0 }; thread.replaceChildren(); lastWho = null; card = null; looks = null; openedGame = null; lookCameUp = false; drawDock(); closePanel(); void poll(); return; }
   render(p);
 };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { lastActive = Date.now(); schedulePoll(300); } });

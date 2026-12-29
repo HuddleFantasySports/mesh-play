@@ -7,7 +7,7 @@ import { EXAMPLES } from "./examples";
 import {
   createGame, getAccount, getGameSource, GameError, listGames, listVersions, planGame, publishGame, publishTarget, restoreVersion, unpublishGame, updateGame,
 } from "@/lib/games";
-import { getDataSet, saveData } from "@/lib/data";
+import { getDataSet, questionsFor, saveData } from "@/lib/data";
 import { setCoverArt, setCoverImage } from "@/lib/covers";
 import { COVERS, PATTERNS } from "@/lib/cover";
 import { statsFor } from "@/lib/plays";
@@ -37,6 +37,7 @@ async function studioRun(fn: () => Promise<{ content: { type: "text"; text: stri
 }
 
 const SHORT = "It's in the MESH window. If there's something to tell the creator, use say; don't write it in your own chat.";
+const AFTER_CHANGE = "Now say in one line what changed, and offer a next move or two as choices.";
 const ui = { ui: { resourceUri: STUDIO_URI } };
 const appOnly = { ui: { resourceUri: STUDIO_URI, visibility: ["app" as const] } };
 
@@ -157,7 +158,7 @@ export function mcpHandlerFor(userId: string) {
         {
           title: "MESH · Design guidance",
           description:
-            "Only when the creator wants a different look, after they have played a first version: read this before drawing designs. Returns what to make (one phone screen of the game, three designs, one per design skill) " +
+            "Only when the creator asks to see looks side by side, after they have played a first version: read this before drawing designs. Returns what to make (one phone screen of the game, three designs, one per design skill) " +
             "and the guidance of the three design skills MESH uses (Frontend Design by Anthropic, Impeccable by Paul Bakaus, Hallmark by Together AI). Also shows the creator that the designs are on their way. " +
             "brief: how the creator wants the game to look and feel, in their words. For a new round from one design, pass basedOn (its designId) and, if they asked for a change, change.",
           inputSchema: z.object({
@@ -198,7 +199,7 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH · Designs",
           description:
             "Show the creator a round of designs in the MESH window: three single-screen looks for their game, one per design skill, from the guidance get_design_kit gave you. " +
-            "The MESH window explains how choosing works and lets them pick one to build from, ask for three more based on one, or ask for changes to one. Their choice arrives as their next message. " +
+            "They appear side by side in the chat, and the creator can go with one, ask for more like it, or say what to change. Their choice arrives as their next message. " +
             `Each html is one complete self-contained HTML document under ${DESIGN_LIMITS.maxHtmlBytes / 1000} KB: inline CSS, Google Fonts only, no outside images.`,
           inputSchema: z.object({
             gameId: z.string(),
@@ -243,7 +244,8 @@ export function mcpHandlerFor(userId: string) {
           description:
             "Save rows into one of a game's data sets (daily puzzles, answer banks, map spots...). Rows are any JSON objects; every row of a set should have the same fields. " +
             'release "daily" means one row per day with a YYYY-MM-DD field (keyField, default "date"); players only receive each day\'s row once that day arrives. ' +
-            'mode "replace" (default) makes a new version with exactly these rows; "append" adds them to the newest version. ' +
+            'mode "replace" (default) makes a new version with exactly these rows; "append" adds them to the newest version; ' +
+            '"update" is for small changes: it changes only the rows you send (matched by date, or by bank and name) and leaves the rest alone. ' +
             "Send at most 2,000 rows per call; for more, send several calls with the same batchId (they build up one version). " +
             "Each save is a draft version: players see it once the game is published. MESH checks every row and reports problems.",
           inputSchema: z.object({
@@ -251,7 +253,8 @@ export function mcpHandlerFor(userId: string) {
             name: z.string().describe('Data set name, lower case, e.g. "puzzles"'),
             rows: z.array(rowSchema).min(1).max(2000).optional().describe("The rows as JSON. Use this or text"),
             text: z.string().max(400_000).optional().describe('The rows as comma-separated lines, field names first: much shorter to write, so use it for answer lists. "|" separates several values, quotes hold a comma. E.g. "bank,name,points,aliases,era\\nneb-qb,Tommie Frazier,20,touchdown tommie,90s"'),
-            mode: z.enum(["replace", "append"]).optional(),
+            mode: z.enum(["replace", "append", "update"]).optional(),
+            remove: z.array(z.record(z.string(), z.unknown())).max(200).optional().describe('With mode "update": rows to drop, each named by fields that match it, e.g. [{ "bank": "neb-qb", "name": "Joe Dailey" }]'),
             release: z.enum(["all", "daily"]).optional(),
             keyField: z.string().max(40).optional().describe('Field that identifies a row; for daily data, the date field (default "date")'),
             description: z.string().max(200).optional(),
@@ -263,13 +266,14 @@ export function mcpHandlerFor(userId: string) {
         async (input) =>
           studioRun(async () => {
             const { totalRows, text, rows: given, ...rest } = input;
-            if (!given === !text) throw new GameError("Send the rows as either rows or text.");
+            if (given && text) throw new GameError("Send the rows as either rows or text, not both.");
+            if (!given && !text && !(input.mode === "update" && input.remove?.length)) throw new GameError("Send the rows as either rows or text.");
             let rows = given;
             if (text) {
               try { rows = rowsFromText(text); } catch (e) { throw new GameError((e as Error).message); }
               if (rows.length > 2000) throw new GameError("Send up to 2,000 rows at a time, with the same batchId.");
             }
-            const data = { ...rest, rows: rows! };
+            const data = { ...rest, rows: rows ?? [] };
             const saved = await saveData(userId, data);
             const partial = !!(totalRows && input.batchId && saved.report.rows < totalRows);
             const warnings = [...saved.report.issues, ...(partial ? [] : await bankIssues(input.gameId))].map((i) => i.text);
@@ -287,7 +291,7 @@ export function mcpHandlerFor(userId: string) {
             }
             return toStudio(
               userId,
-              `Saved "${saved.name}" version ${saved.version}: ${saved.report.rows} rows${saved.report.days ? `, daily ${saved.report.days.first} to ${saved.report.days.last}` : ""}.` +
+              `Saved "${saved.name}" version ${saved.version}${saved.updated ? ` (${saved.updated.changed} changed, ${saved.updated.added} added, ${saved.updated.removed} removed)` : ""}: ${saved.report.rows} rows${saved.report.days ? `, daily ${saved.report.days.first} to ${saved.report.days.last}` : ""}.` +
                 (warnings.length ? ` MESH flagged: ${warnings.join(" ")}` : " No problems found.") + ` ${SHORT}`,
               { view: "data", game: await gameDetail(userId, input.gameId), saved },
             );
@@ -303,6 +307,24 @@ export function mcpHandlerFor(userId: string) {
           annotations: { readOnlyHint: true },
         },
         async ({ gameId, name, offset, limit }) => run(() => getDataSet(userId, gameId, name, { offset, limit })),
+      );
+
+      server.registerTool(
+        "show_questions",
+        {
+          title: "MESH · Questions",
+          description:
+            "Show the creator a day's questions in the MESH window, with the answers each one takes, read from the game's saved data. They can page through the days and tap a question to change it. " +
+            "Use it when they ask what's in the game, and after you change questions.",
+          inputSchema: z.object({ gameId: z.string(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Which day, YYYY-MM-DD (default today)") }),
+          annotations: { readOnlyHint: true },
+        },
+        async ({ gameId, date }) =>
+          studioRun(async () => {
+            const list = await questionsFor(userId, gameId, date);
+            if (!list) return text("This game's data isn't a list of questions and answers, so MESH can't show it as one. Describe a few examples of what's in it with say instead.");
+            return toStudio(userId, `Showing ${list.date ?? "the questions"} in the MESH window: ${list.items.map((q, i) => `${i + 1}. ${q.prompt} (${q.total} ${q.total === 1 ? "answer" : "answers"})`).join(" ")} Don't list them again.`, { view: "questionlist", game: await gameDetail(userId, gameId), list });
+          }),
       );
 
       server.registerTool(
@@ -331,7 +353,7 @@ export function mcpHandlerFor(userId: string) {
             const advice = (saved.checks ?? []).filter((c) => c.level === "warn" && c.detail).map((c) => c.detail);
             return toStudio(
               userId,
-              `Built "${saved.title}" version ${saved.version} (gameId ${saved.id}), saved to ${await savedTo()}. It's in the MESH window, ready to play.${advice.length ? ` Worth fixing (code with update_game, data with save_data): ${advice.join(" ")}` : ""} Now say one short thing: what to notice, and what you'd like them to react to. Then end your turn. Use update_game for changes, and publish_game only when they say it's ready.`,
+              `Built "${saved.title}" version ${saved.version} (gameId ${saved.id}), saved to ${await savedTo()}. It's in the MESH window, ready to play.${advice.length ? ` Worth fixing (code with update_game, data with save_data): ${advice.join(" ")}` : ""} Now hand it over with one say: it's a first pass, the look is a starting point, what to notice, then two or three next moves only this game could have, as choices (not Look, Questions, Gameplay or Publish: the window has those). Then end your turn. Use update_game with edits for changes, and publish_game only when they say it's ready.`,
               { view: "game", game: await gameDetail(userId, saved.id), checks: saved.checks, saved: { version: saved.version } },
             );
           }),
@@ -341,10 +363,18 @@ export function mcpHandlerFor(userId: string) {
         "update_game",
         {
           title: "MESH · Update",
-          description: "Save a new version of a game's code (send the FULL HTML, not a diff), or change only its title/description. Saves as a draft: players keep the live version until the creator publishes again.",
+          description:
+            "Change a game's code, title or description. For most changes send edits: each finds an exact piece of the newest version and puts another in its place, so you only write what changes. " +
+            "Send html (the full document) only when most of the game changes. Change only what the creator asked for. Saves as a draft: players keep the live version until the creator publishes again.",
           inputSchema: z.object({
             gameId: z.string(),
-            html: z.string().min(50).optional(),
+            edits: z.array(z.object({
+              find: z.string().min(1).max(20_000).describe("Exact text from the current code, spaces and line breaks included. It has to fit one place only"),
+              replace: z.string().max(100_000).describe("What goes there instead. Empty to remove it"),
+              all: z.boolean().optional().describe("Change every place it appears, e.g. a colour"),
+            })).min(1).max(40).optional().describe("The pieces to change, made in order. If one doesn't fit, nothing is saved"),
+            html: z.string().min(50).optional().describe("The full document, instead of edits"),
+            backTo: z.number().int().min(1).optional().describe("Go back to the code of this earlier version, when the creator doesn't like a change. On its own, without edits or html. The questions and answers stay as they are"),
             title: z.string().min(2).max(60).optional(),
             description: z.string().max(200).optional(),
             note: z.string().max(120).optional().describe("What changed, for version history"),
@@ -352,9 +382,11 @@ export function mcpHandlerFor(userId: string) {
                   },
         async (input) =>
           studioRun(async () => {
-            const saved = await updateGame(userId, input);
+            const { backTo, ...change } = input;
+            if (backTo && (change.html || change.edits)) throw new GameError("Send backTo on its own, then make other changes after it.");
+            const saved = backTo ? await restoreVersion(userId, input.gameId, backTo) : await updateGame(userId, change);
             const live = saved.status === "published" ? " Players still see the live version until the creator publishes again." : "";
-            return toStudio(userId, `Saved "${saved.title}" version ${saved.version}.${live} ${SHORT}`, {
+            return toStudio(userId, `Saved "${saved.title}" version ${saved.version}.${live} It's in the MESH window. ${AFTER_CHANGE}`, {
               view: "game",
               game: await gameDetail(userId, saved.id),
               checks: saved.checks,
@@ -492,7 +524,7 @@ export function mcpHandlerFor(userId: string) {
         "open_studio",
         {
           title: "MESH",
-          description: "Open a MESH window: the creator's games, or one game (gameId) with its test play, data, stats and versions. Only when the MESH window isn't open in this chat yet, or the creator asks to see their games: every other MESH step already shows in the open Studio window.",
+          description: "Open a MESH window: the creator's games, or one game (gameId) to carry on with it. Only when the MESH window isn't open in this chat yet, or the creator asks to see their games: every other MESH step already shows in the open Studio window.",
           inputSchema: z.object({ gameId: z.string().optional() }),
           annotations: { readOnlyHint: true },
           _meta: { ...ui, "openai/ui": { entrypoints: [{ type: "global" }] } },
@@ -573,7 +605,7 @@ export function mcpHandlerFor(userId: string) {
           title: "MESH Studio action",
           description: "Used by MESH Studio itself.",
           inputSchema: z.object({
-            action: z.enum(["poll", "said", "home", "game", "rows", "stats", "versions", "restore", "upload", "publish", "cover", "designs", "choose"]),
+            action: z.enum(["poll", "said", "home", "open", "game", "questions", "stats", "versions", "restore", "upload", "publish", "cover", "designs", "choose"]),
             round: z.number().int().min(1).optional(),
             designId: z.string().max(40).optional(),
             pattern: z.enum(PATTERNS).optional(),
@@ -595,6 +627,8 @@ export function mcpHandlerFor(userId: string) {
             release: z.enum(["all", "daily"]).optional(),
             keyField: z.string().max(40).optional(),
             batchId: z.string().max(40).optional(),
+            date: z.string().max(10).optional(),
+            post: z.boolean().optional().describe("Also add the result to the conversation"),
           }),
           _meta: appOnly,
         },
@@ -614,15 +648,31 @@ export function mcpHandlerFor(userId: string) {
             switch (a.action) {
               case "game":
                 return studioResult(userId, "Game opened.", { view: "game", game: await gameDetail(userId, gameId) });
-              case "rows":
-                return studioResult(userId, "Data opened.", { view: "rows", game: await gameDetail(userId, gameId), dataset: await getDataSet(userId, gameId, a.name ?? "", { offset: a.offset, limit: 25 }) });
-              case "stats":
-                return studioResult(userId, "Stats opened.", { view: "stats", game: await gameDetail(userId, gameId), stats: await statsFor(userId, gameId) });
+              case "open": {
+                // Carrying on with a game from "Your games": it joins the conversation, ready to play.
+                const game = await gameDetail(userId, gameId);
+                await toStudio(userId, "", game.built ? { view: "game", game } : { view: "plan", game });
+                await toStudio(userId, "", { view: "say", text: game.built ? `Here's ${game.title}. What do you want to change?` : `We planned ${game.title} but never built it. Want to pick it back up?`, choices: game.built ? [] : [{ label: "Build it" }, { label: "Change the idea first" }] });
+                return studioResult(userId, "Game opened.", { view: "game", game });
+              }
+              case "questions": {
+                const list = await questionsFor(userId, gameId, a.date);
+                const shown = { view: "questionlist" as const, game: await gameDetail(userId, gameId), list };
+                if (a.post && list) await toStudio(userId, "", shown);
+                return studioResult(userId, "Questions opened.", shown);
+              }
+              case "stats": {
+                const shown = { view: "stats" as const, game: await gameDetail(userId, gameId), stats: await statsFor(userId, gameId) };
+                if (a.post) await toStudio(userId, "", shown);
+                return studioResult(userId, "Stats opened.", shown);
+              }
               case "versions":
                 return studioResult(userId, "Versions opened.", { view: "versions", game: await gameDetail(userId, gameId), versions: await listVersions(userId, gameId) });
               case "restore": {
                 const saved = await restoreVersion(userId, gameId, a.version ?? 0);
-                return studioResult(userId, `Restored as version ${saved.version}.`, { view: "game", game: await gameDetail(userId, gameId), checks: saved.checks, saved: { version: saved.version } });
+                const shown = { view: "game" as const, game: await gameDetail(userId, gameId), checks: saved.checks, saved: { version: saved.version } };
+                await toStudio(userId, "", shown);
+                return studioResult(userId, `Restored as version ${saved.version}.`, shown);
               }
               case "designs":
                 return studioResult(userId, "Designs opened.", { view: "designs", game: await gameDetail(userId, gameId), round: await designRound(userId, gameId, a.round) });
@@ -643,7 +693,9 @@ export function mcpHandlerFor(userId: string) {
               }
               case "upload": {
                 const saved = await saveData(userId, { gameId, name: a.name ?? "", rows: a.rows ?? [], mode: a.mode, release: a.release, keyField: a.keyField, batchId: a.batchId, note: "uploaded in the MESH window" });
-                return studioResult(userId, `Uploaded ${saved.added} rows to "${saved.name}".`, { view: "data", game: await gameDetail(userId, gameId), saved });
+                const shown = { view: "data" as const, game: await gameDetail(userId, gameId), saved, uploaded: true };
+                if (a.post) await toStudio(userId, "", shown);
+                return studioResult(userId, `Uploaded ${saved.added} rows to "${saved.name}".`, shown);
               }
             }
           }),
@@ -655,7 +707,7 @@ export function mcpHandlerFor(userId: string) {
         "MESH turns sports game ideas into daily games people send to their group chats. " +
         "As soon as the user wants to make a game with MESH, or invokes MESH, call start_game before anything else, even before reading the guide. It opens the MESH window: one chat, with a text box, that the creator uses from start to finish. Then call get_build_guide and follow it. " +
         "The creator is looking at the MESH window, not at your chat. Say everything through say, ask everything through ask_creator, and keep your own chat empty or to a few words. Their replies in the window reach you as their messages. " +
-        "Keep everything they asked for exactly as they asked. Get to a playable first version fast: no plan to approve and no design to pick first. " +
+        "Keep everything they asked for exactly as they asked. Get to a playable first version fast: no plan to approve and no design to pick first. Then refine the look, the questions and the gameplay with them in the chat, a small change at a time. " +
         "Never publish without the user's go-ahead.",
     },
   );

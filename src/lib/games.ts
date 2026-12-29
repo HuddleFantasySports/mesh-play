@@ -9,6 +9,7 @@ import { takenName } from "./names";
 import { puzzleState } from "./puzzles";
 import { RIGHTS, RIGHTS_NEEDED } from "./rights";
 import { GameError } from "./errors";
+import { applyEdits, type Edit } from "./edits";
 import { limitCreator } from "./ratelimit";
 import { requireAge } from "./ages";
 import { takenDownMessage } from "./moderation";
@@ -124,16 +125,24 @@ export async function createGame(ownerId: string, input: { gameId?: string; titl
   return { id: gameId, slug, title: input.title, version: 1, status: "draft" as const, checks, ...gameUrls({ id: gameId, slug, previewKey }) };
 }
 
-export async function updateGame(ownerId: string, input: { gameId: string; html?: string; title?: string; description?: string; note?: string }) {
+export async function updateGame(ownerId: string, input: { gameId: string; html?: string; edits?: Edit[]; title?: string; description?: string; note?: string }) {
   const g = await ownedGame(ownerId, input.gameId);
+  let html = input.html;
+  if (input.edits?.length) {
+    if (html) throw new GameError("Send either edits or html, not both.");
+    const [now] = await db.select({ html: schema.gameVersions.html }).from(schema.gameVersions).where(and(eq(schema.gameVersions.gameId, g.id), eq(schema.gameVersions.version, g.currentVersion)));
+    if (!now) throw new GameError("This game hasn't been built yet. Build it with create_game first.");
+    try { html = applyEdits(now.html, input.edits); } catch (e) { throw new GameError((e as Error).message); }
+    if (html === now.html) throw new GameError("Those edits change nothing, so nothing was saved.");
+  }
   if (input.title !== g.title) checkTitle(input.title);
   let version = g.currentVersion;
   let checks: Check[] | undefined;
-  if (input.html) {
+  if (html) {
     await limitCreator("saveCode", ownerId);
-    checks = await runChecks(g.id, input.html, g.plan?.cadence);
+    checks = await runChecks(g.id, html, g.plan?.cadence);
     version += 1;
-    await db.insert(schema.gameVersions).values({ id: newId(), gameId: g.id, version, html: input.html, note: input.note ?? "" });
+    await db.insert(schema.gameVersions).values({ id: newId(), gameId: g.id, version, html, note: input.note ?? "" });
   }
   const title = input.title ?? g.title;
   await db

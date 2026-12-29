@@ -42,7 +42,10 @@ data and plays from the API directly. Test plays run in a nested sandboxed frame
 Hosts without MCP Apps get the same tools with text results.
 
 The window is one conversation. The creator types there, the AI answers through `say` and `ask_creator`,
-and each message is kept in `studio_events`. Data, looks, stats and versions open as a page over the chat.
+and each message is kept in `studio_events`. Look, Questions, Gameplay and Publish sit above the message box
+once there's a game, and each one starts in the chat. Only side jobs (your games, the cover, a file, older
+versions) open a page over it. Small changes stay small: `update_game` takes `edits`, and `save_data` has mode
+`update`.
 
 ### Puzzles running out
 

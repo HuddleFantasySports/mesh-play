@@ -194,7 +194,7 @@ th { font: 500 12px var(--mono); color: var(--ink2); border-top: 0; position: st
 .hero .pill.live::before { background: var(--lime); }
 .link { color: var(--cobalt); font-weight: 600; word-break: break-all; text-decoration: underline; }
 html[data-theme="dark"] .link { color: #8ea6ff; }
-label.field { display: flex; flex-direction: column; gap: 6px; font: 12.5px var(--mono); color: var(--ink2); }
+.field { display: flex; flex-direction: column; gap: 6px; font: 12.5px var(--mono); color: var(--ink2); }
 input[type="text"], select { font: 500 16px var(--body); color: var(--ink); background: var(--card); border: 1px solid var(--line2); border-radius: 10px; height: 46px; padding: 0 12px; }
 .seg { display: flex; gap: 4px; background: var(--surf); border-radius: 11px; padding: 3px; }
 .seg button { flex: 1; border: 0; background: transparent; border-radius: 9px; height: 40px; font-weight: 600; font-size: 14px; color: var(--ink2); }
@@ -245,19 +245,14 @@ input[type="text"][hidden] { display: none; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--cobalt); font-weight: 600; text-decoration: underline; }
 html[data-theme="dark"] .linkbtn { color: #8ea6ff; }
 
-/* the Design step */
-.how summary { cursor: pointer; list-style: none; }
-.how summary::-webkit-details-marker { display: none; }
-.howlist { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-.howlist li { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.4; color: var(--ink2); }
-.howlist b { display: block; color: var(--ink); font-weight: 650; font-size: 15px; margin-bottom: 2px; }
-.designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: start; }
-.fullscreen .designs { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
+/* Looks to pick from, side by side */
+.turn.wide { max-width: 1000px; }
+.looks { width: 100%; }
+.designs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 14px; align-items: start; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; }
+.design { scroll-snap-align: start; }
 .design { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 10px; }
-.design.chosen { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .design .shot { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; }
 .design .meta { display: grid; gap: 4px; padding: 0 2px; }
-.design .skill { font: 500 12px/1.3 var(--mono); color: var(--ink2); }
 .choices { display: grid; gap: 6px; }
 .choices .btn { width: 100%; white-space: normal; line-height: 1.2; min-height: 44px; height: auto; padding: 8px 12px; }
 .phone { position: relative; width: 100%; overflow: hidden; border-radius: 10px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--line); }
@@ -272,7 +267,6 @@ html[data-theme="dark"] .linkbtn { color: #8ea6ff; }
   .largeshot { margin: 0; }
   .large:has(.largeshot.small) { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); }
 }
-.roundnav { gap: 8px; }
 
 /* The conversation */
 [hidden] { display: none !important; }
@@ -280,6 +274,7 @@ html[data-theme="dark"] .linkbtn { color: #8ea6ff; }
 .top { padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--card); }
 .top .fsbtn.quiet { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); padding: 0 12px; }
 .allow, .fsnudge { margin: 10px 18px 0; }
+.thread, .panel { position: relative; }
 .thread { overflow-y: auto; overscroll-behavior: contain; max-height: 600px; min-height: 300px; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
 .turn { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; flex: none; width: 100%; max-width: 680px; margin: 0 auto; animation: arrive 0.22s ease-out; }
 .turn.more { margin-top: -8px; }
@@ -325,6 +320,28 @@ html[data-theme="dark"] .linkbtn { color: #8ea6ff; }
 .composer textarea { resize: none; border-radius: 22px; padding: 10px 17px; min-height: 44px; max-height: 150px; background: var(--bg); }
 .send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--lime); color: #0b0c0e; font-size: 20px; font-weight: 800; }
 .send:disabled { background: var(--surf); color: var(--ink2); }
+
+/* What to do next with the game, above the message box */
+.dock { max-width: 680px; margin: 0 auto 10px; display: grid; gap: 8px; }
+.dockrow { display: flex; gap: 8px; align-items: center; }
+.tools { flex: 0 1 auto; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.dock .chip { flex: none; white-space: nowrap; }
+.dock .btn { flex: none; margin-left: auto; }
+@media (max-width: 440px) { .dockrow, .tools { gap: 5px; } .dockrow .chip { padding: 7px 7px; font-size: 13px; } .dockrow .btn { padding: 0 10px; } }
+.dock .chip[aria-expanded="true"] { background: var(--surf); }
+
+/* A day's questions */
+.questions { gap: 10px; }
+.q { border-top: 1px solid var(--line); }
+.q summary { display: flex; gap: 12px; padding: 12px 0; min-height: 44px; cursor: pointer; list-style: none; }
+.q summary::-webkit-details-marker { display: none; }
+.q summary > .num { color: var(--ink2); min-width: 14px; }
+.q summary b { display: block; font-weight: 600; line-height: 1.35; }
+.q summary:hover b { text-decoration: underline; }
+.q > .stack { padding: 0 0 14px 26px; }
+.answers { margin: 0; padding: 0; list-style: none; columns: 2 180px; column-gap: 24px; font-size: 14px; max-height: 260px; overflow-y: auto; }
+.answers li { display: flex; gap: 8px; padding: 3px 0; break-inside: avoid; }
+.clues { margin: 0; padding-left: 18px; font-size: 14px; }
 
 /* Pages over the conversation */
 .panelbar { padding: 12px 18px 0; }

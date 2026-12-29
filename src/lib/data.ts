@@ -6,6 +6,8 @@ import { DATA_LIMITS, normalizeRows, releasedRows, reportData, type DataReport }
 import { GameError } from "./errors";
 import { takenDownMessage } from "./moderation";
 import { BATCH_WINDOW_MINUTES, planSave } from "./data-batch";
+import { mergeRows, rowKeys } from "./merge-rows";
+import { questionList } from "./question-list";
 import { addDays, checkBanks, MAX_DAYS_AHEAD, puzzlesEnd } from "./puzzles";
 
 const newId = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 12);
@@ -56,7 +58,9 @@ export type SaveDataInput = {
   gameId: string;
   name: string;
   rows: unknown[];
-  mode?: "replace" | "append";
+  mode?: "replace" | "append" | "update";
+  /** With mode "update": rows to drop, each named by the fields that match it. */
+  remove?: Record<string, unknown>[];
   description?: string;
   release?: "all" | "daily";
   keyField?: string;
@@ -81,7 +85,7 @@ const isDuplicate = (e: unknown) => {
 
 /**
  * Saves rows into a data set as a new version (draft until the game is published).
- * "append" adds to the newest version. Rows sent in batches with one batchId build up a single version.
+ * "append" adds to the newest version. "update" changes the rows that match, adds new ones and drops the ones in remove. Rows sent in batches with one batchId build up a single version.
  * The version players get is never changed in place, and a batch that arrives after its upload closed is refused.
  * Saves that race each other are retried, so no batch overwrites another.
  */
@@ -89,8 +93,10 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
   const g = await ownerOf(ownerId, input.gameId);
   await limitCreator("saveData", ownerId);
   if (!NAME.test(input.name)) throw new GameError(`"${input.name}" can't be a data set name. Use lower case letters, numbers, - or _, starting with a letter (e.g. "puzzles").`);
-  const incoming = normalizeRows(input.rows);
   const mode = input.mode ?? "replace";
+  if (input.remove?.length && mode !== "update") throw new GameError('remove only works with mode "update".');
+  if (mode === "update" && input.batchId) throw new GameError('Mode "update" is for a few rows, so it doesn\'t take a batchId.');
+  const incoming = mode === "update" && !input.rows.length ? [] : normalizeRows(input.rows);
   for (let attempt = 0; attempt < 4; attempt++) {
     const latest = await versionRow(g.id, input.name);
     if (!latest) {
@@ -100,12 +106,21 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
     const sameBatch = !!(input.batchId && latest && latest.batchId === input.batchId);
     const plan = planSave(
       latest && { version: latest.version, batchId: latest.batchId, recent: sameBatch && (await stillOpen(latest.id)), pinned: g.publishedData?.[input.name] === latest.version },
-      { mode, batchId: input.batchId },
+      { mode: mode === "append" ? "append" : "replace", batchId: input.batchId },
     );
     if (plan.kind === "error") throw new GameError(plan.message);
     const keep = plan.kind === "add" || plan.start === "keep";
-    const rows = keep ? [...(latest?.rows ?? []), ...incoming] : incoming;
     const release = input.release ?? latest?.release ?? "all";
+    let rows = keep ? [...(latest?.rows ?? []), ...incoming] : incoming;
+    let changed: { changed: number; added: number; removed: number } | null = null;
+    if (mode === "update") {
+      if (!latest) throw new GameError(`This game has no data set called "${input.name}" to update.`);
+      try {
+        const merged = mergeRows(latest.rows, incoming, input.remove ?? [], rowKeys(latest.rows, input.keyField ?? latest.keyField, release));
+        rows = merged.rows;
+        changed = merged;
+      } catch (e) { throw new GameError((e as Error).message); }
+    }
     const report = reportData(rows, { release, keyField: input.keyField ?? latest?.keyField, today: utcToday() });
     const furthest = addDays(utcToday(), MAX_DAYS_AHEAD);
     if (report.days && report.days.last > furthest) throw new GameError(`Puzzles can be scheduled up to six months ahead (${furthest}). These run to ${report.days.last}. Save fewer days and add more later.`);
@@ -120,7 +135,7 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
       rowCount: report.rows,
       bytes: report.bytes,
       batchId: input.batchId ?? null,
-      note: input.note ?? (sameBatch ? latest!.note : mode === "append" ? `added ${incoming.length} rows` : ""),
+      note: input.note ?? (sameBatch ? latest!.note : mode === "append" ? `added ${incoming.length} rows` : changed ? [changed.changed && `changed ${changed.changed}`, changed.added && `added ${changed.added}`, changed.removed && `removed ${changed.removed}`].filter(Boolean).join(", ") : ""),
     };
     let version: number;
     if (plan.kind === "add") {
@@ -143,7 +158,7 @@ export async function saveData(ownerId: string, input: SaveDataInput) {
     }
     await db.update(schema.games).set({ updatedAt: new Date() }).where(eq(schema.games.id, g.id));
     const live = g.status === "published" ? (g.publishedData?.[input.name] ?? null) : null;
-    return { gameId: g.id, name: input.name, version, live, added: incoming.length, release, report };
+    return { gameId: g.id, name: input.name, version, live, added: changed ? changed.added : incoming.length, updated: changed && { changed: changed.changed, added: changed.added, removed: changed.removed }, release, report };
   }
   throw new GameError("Other saves to this data set kept arriving at the same time. Send this batch again.");
 }
@@ -166,6 +181,12 @@ export async function servedPuzzlesEnd(gameId: string, live: Record<string, numb
 
 /** Whether a game's questions and answer lists hold up together (lib/puzzles.ts checkBanks). */
 export const bankIssues = async (gameId: string) => checkBanks(await newestSets(gameId));
+
+/** A day's questions and answers for the creator to look over (lib/question-list.ts), from the newest data. */
+export async function questionsFor(ownerId: string, gameId: string, day?: string) {
+  const g = await ownerOf(ownerId, gameId);
+  return questionList(await newestSets(g.id), day ?? utcToday());
+}
 
 /** One data set for the creator: its report and a page of rows. */
 export async function getDataSet(ownerId: string, gameId: string, name: string, opts: { version?: number; offset?: number; limit?: number } = {}) {

@@ -3,6 +3,7 @@
 import type { Check } from "../lib/checks";
 import type { DataReport } from "../lib/data-report";
 import type { PuzzleState } from "../lib/puzzles";
+import type { QuestionList } from "../lib/question-list";
 
 export type Account = { name: string; email: string };
 
@@ -111,16 +112,7 @@ export type Stats = {
 
 export type Version = { version: number; note: string; createdAt: string; bytes: number; live: boolean; current: boolean };
 
-export type DataRows = Omit<DataSetSummary, "rows" | "updatedAt"> & {
-  rowCount: number;
-  report: DataReport;
-  offset: number;
-  rows: Record<string, unknown>[];
-  note: string;
-  createdAt: string;
-};
-
-export type SavedData = { name: string; version: number; live: number | null; added: number; release: "all" | "daily"; report: DataReport };
+export type SavedData = { name: string; version: number; live: number | null; added: number; updated?: { changed: number; added: number; removed: number } | null; release: "all" | "daily"; report: DataReport };
 
 /** A question MESH Studio asks the creator for the AI, with choices to tap. */
 export type Question = { id: string; question: string; options: string[]; other: boolean };
@@ -144,11 +136,11 @@ export type StudioPayload =
   | { view: "plan"; account: Account; game: GameDetail }
   | { view: "designs"; account: Account; game: GameDetail; round: DesignRound | null }
   | { view: "game"; account: Account; game: GameDetail; checks?: Check[]; saved?: { version: number } }
-  | { view: "data"; account: Account; game: GameDetail; saved: SavedData }
+  | { view: "data"; account: Account; game: GameDetail; saved: SavedData; uploaded?: boolean }
+  | { view: "questionlist"; account: Account; game: GameDetail; list: QuestionList | null }
   | { view: "publish"; account: Account; game: GameDetail; effect: string }
   | { view: "published"; account: Account; game: GameDetail }
   | { view: "stats"; account: Account; game: GameDetail; stats: Stats }
-  | { view: "rows"; account: Account; game: GameDetail; dataset: DataRows }
   | { view: "versions"; account: Account; game: GameDetail; versions: Version[] };
 
 /** One entry in the MESH window's conversation. */
